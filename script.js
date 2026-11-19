@@ -566,22 +566,6 @@ function renderAppStaticLanguage() {
   setUiText(nextBtn, "common.next", "Dalje");
   setUiText(generateBtn, "builder.generate", "Generisi cilj");
 
-  setUiText("#journalView .page-heading p", "journal.eyebrow", "DNEVNIK");
-  setUiText("#journalView .page-heading h1", "journal.title", "Dnevna refleksija");
-  setUiText("#journalView .page-heading span", "journal.subtitle", "Tiha stranica za misli, energiju i fokus.");
-  setUiPlaceholder(document.getElementById("journalEntry"), "journal.placeholder", "Sta danas primecujes kod sebe?");
-  const journalLabels = document.querySelectorAll("#journalView .journal-inputs label span");
-  if (journalLabels[0]) journalLabels[0].textContent = uiT("journal.mood", "Raspolozenje");
-  if (journalLabels[1]) journalLabels[1].textContent = uiT("journal.energy", "Energija");
-  if (journalLabels[2]) journalLabels[2].textContent = uiT("journal.focus", "Fokus");
-  const journalInputs = document.querySelectorAll("#journalView .journal-inputs input");
-  setUiValue(journalInputs[0], "journal.calm", "Mirno");
-  setUiValue(journalInputs[2], "journal.deepWork", "Dubok rad");
-  setUiText("#journalView .mentor-card small", "journal.previousNotes", "Prethodne beleske");
-  const journalNotes = document.querySelectorAll("#journalView .mentor-card p");
-  if (journalNotes[0]) journalNotes[0].innerHTML = "<strong>" + uiT("journal.monday", "Ponedeljak") + "</strong> " + uiT("journal.mondayNote", "Dobar tempo, malo vise pauza.");
-  if (journalNotes[1]) journalNotes[1].innerHTML = "<strong>" + uiT("journal.sunday", "Nedelja") + "</strong> " + uiT("journal.sundayNote", "Jasniji fokus za narednu sedmicu.");
-  if (journalNotes[2]) journalNotes[2].innerHTML = "<strong>" + uiT("journal.saturday", "Subota") + "</strong> " + uiT("journal.saturdayNote", "Zavrsena jedna vazna mala stvar.");
   setUiText("#bodyEnergyView .page-heading p", "bodyEnergy.eyebrow", "BODY AND ENERGY");
   setUiText("#bodyEnergyView .page-heading h1", "bodyEnergy.title", "Body and Energy");
   setUiText("#bodyEnergyView .page-heading span", "bodyEnergy.subtitle", "A clear place for training, recovery, sleep, and daily energy.");
@@ -715,19 +699,22 @@ function activateLazyView(viewName, options) {
     if (document.body.dataset.activeView === viewName) {
       delete document.body.dataset.lazyLoading;
       document.body.dataset.lazyError = viewName;
+      if (viewName === "journal") window.MentorJournalBookPrototype?.activate?.();
     }
     console.error(error);
   });
 }
 
 async function setView(viewName, options) {
+  const requestId = setView.requestId = (setView.requestId || 0) + 1;
   const nextView = appViews[viewName] ? viewName : "dashboard";
   if (document.body.dataset.activeView === "planner" && (nextView !== "planner" || options?.reset)) {
     const notesFlushed = await window.CalendarPlanner?.deactivateCalendarPlanner?.();
-    if (notesFlushed === false) return false;
+    if (notesFlushed === false || requestId !== setView.requestId) return false;
   }
   if (document.body.dataset.activeView === "journal" && nextView !== "journal") {
-    window.MentorJournalBookPrototype?.deactivate?.();
+    const journalFlushed = await window.MentorJournalBookPrototype?.deactivate?.();
+    if (journalFlushed === false || requestId !== setView.requestId) return false;
   }
   if (nextView !== "finance") window.Finance?.deactivateAssetRefresh?.();
   const showBuilder = nextView === "builder";

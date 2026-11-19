@@ -1,72 +1,92 @@
 (function (root) {
   "use strict";
-
-  const ASSET_ROOT = "assets/journal/book-prototype/knjigice/";
-  const FRAME_URLS = ["closed.png", "half-open.png", "open.png"].map((name) => ASSET_ROOT + name);
+  const FRAME_URLS = ["closed.png", "half-open.png", "open-leather-gold.png"].map((name) => "assets/journal/book-prototype/knjigice/" + name);
   const LAST_FRAME_INDEX = FRAME_URLS.length - 1;
-  const t = (key) => root.MentorI18n.t("journalBookPrototype." + key);
-  let mounted = false;
-  let host, stage, canvas, context, editor, cover, status, toggle, stop, download, retry, staticImage, motionImage;
-  let left, right, animation, mediaQuery;
-  let frames = [], loading = true, loadPromise = null, abortLoad = null;
-  let lastExport = "\u0000", exportedMessage = false;
-  let pageMeasure, pendingEdit = null, lastTransfer = null;
+  const t = (key, params) => root.MentorI18n.t("journalBookPrototype." + key, params);
+  const updateText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+  let mounted = false, host, stage, canvas, context, surface, cover, status, saveStatus;
+  let toggle, stop, download, retry, retrySave, editButton, doneButton, staticImage, motionImage;
+  let animation, view, shell, richEditor, session, mediaQuery, recoveryView;
+  let frames = [], loading = true, loadPromise = null, abortLoad = null, exportedMessage = false, editorError = null;
+  let persistence = { status: "loading", ready: false, dirty: false, conflict: false };
+  const hasText = () => Boolean(richEditor?.text());
 
-  const textSnapshot = () => left.value + "\u0000" + right.value;
-  const hasText = () => Boolean(left.value || right.value);
-
-  function selectPage(side) {
-    stage.dataset.mobilePage = side;
-    host.querySelectorAll('.journal-book-page-tabs button').forEach((tab) => {
-      tab.setAttribute("aria-pressed", String(tab.dataset.journalAction === "page-" + side));
+  function renderPager(page = richEditor?.page) {
+    if (!page) return;
+    const open = animation?.getSnapshot().state === "open";
+    host.querySelectorAll('[data-journal-action="previous"], [data-journal-action="next"]').forEach((button) => {
+      button.hidden = !open;
+      button.disabled = button.dataset.journalAction === "previous" ? page.index === 0 : page.index >= page.count - 1;
     });
+    host.querySelectorAll('[data-panel="journal-page-turn"]').forEach((node) => {
+      node.hidden = !open;
+    });
+    host.querySelectorAll('[data-panel="journal-page-number"]').forEach((number) => {
+      const right = number.dataset.journalSide === "right";
+      number.hidden = !open || (right && page.endPage === page.startPage);
+      updateText(number, String(right ? page.startPage + 1 : page.startPage));
+    });
+    const label = host.querySelector(".journal-book-pagination");
+    label.hidden = !open;
+    updateText(label, t(page.startPage === page.endPage ? "richPage" : "richPages", { from: page.startPage, to: page.endPage }));
   }
-
-  function editSnapshot() {
-    return { left: left.value, right: right.value, start: left.selectionStart, end: left.selectionEnd };
+  function renderMode(snapshot = view?.getSnapshot(), reason) {
+    if (!snapshot) return;
+    const returnFocus = reason === "exit-complete" && document.activeElement === doneButton && document.body.dataset.activeView === "journal";
+    host.dataset.journalMode = stage.dataset.journalMode = snapshot.mode;
+    host.dataset.pendingModeExit = String(snapshot.pendingExit);
+    richEditor?.setEditable(snapshot.canWrite);
+    editButton.hidden = snapshot.mode !== "reading";
+    editButton.disabled = !persistence.ready || persistence.recovering;
+    updateText(editButton, t("editAction"));
+    doneButton.hidden = snapshot.mode !== "editor";
+    doneButton.disabled = !persistence.ready;
+    doneButton.setAttribute("aria-disabled", String(snapshot.pendingExit || !persistence.ready));
+    doneButton.setAttribute("aria-busy", String(snapshot.pendingExit));
+    updateText(doneButton, t(snapshot.pendingExit ? "saving" : "doneAction"));
+    surface.setAttribute("aria-label", t(snapshot.mode === "editor" ? "editorMode" : "readingMode"));
+    shell?.update(snapshot);
+    if (returnFocus) editButton.focus({ preventScroll: true });
   }
-
-  function continueOnRight(before) {
-    if (!left.clientHeight || left.scrollHeight <= left.clientHeight + 1) return;
-    const text = left.value;
-    let low = 0, high = text.length;
-    // Measure an invisible twin, never the live editor, so fitting a page does
-    // not repeatedly replace the user's text, focus, or selection.
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      pageMeasure.value = text.slice(0, middle);
-      if (pageMeasure.scrollHeight <= pageMeasure.clientHeight + 1) low = middle;
-      else high = middle - 1;
-    }
-    let split = low;
-    if (!split) return;
-    if (root.Intl?.Segmenter) {
-      for (const part of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
-        if (part.index >= split) break;
-        if (part.index + part.segment.length > split) { split = part.index; break; }
-      }
-    } else if (/[\uD800-\uDBFF]/.test(text.charAt(split - 1))) split--;
-    // Keep a word together when possible, retaining all original whitespace.
-    if (split && /\S/u.test(text.charAt(split - 1)) && /\S/u.test(text.charAt(split))) {
-      const whitespace = Array.from(text.slice(0, split).matchAll(/\s+/gu)).at(-1);
-      if (whitespace) split = whitespace.index + whitespace[0].length;
-    }
-    if (!split) return;
-    const start = left.selectionStart, end = left.selectionEnd;
-    const direction = left.selectionDirection;
-    const moveCaret = document.activeElement === left && end > split;
-    left.value = text.slice(0, split);
-    right.value = text.slice(split) + right.value;
-    left.setSelectionRange(Math.min(start, split), Math.min(end, split), direction);
-    left.scrollTop = 0;
-    if (moveCaret) {
-      selectPage("right");
-      right.focus({ preventScroll: true });
-      right.setSelectionRange(Math.max(0, start - split), Math.max(0, end - split), direction);
-    }
-    lastTransfer = before ? { before, left: left.value, right: right.value } : null;
+  function renderPersistence() {
+    const key = editorError ? "richEditError" : persistence.status === "error"
+      ? (persistence.conflict ? "saveConflict" : persistence.ready ? "saveError" : "loadError")
+      : ({ loading: "loadJournal", dirty: "unsaved", saving: "saving", saved: "saved" })[persistence.status];
+    updateText(saveStatus, t(key || "loadJournal"));
+    saveStatus.dataset.saveState = editorError ? "error" : persistence.status;
+    retrySave.hidden = persistence.status !== "error";
+    shell?.setReadingError(persistence.readingError);
+    recoveryView?.update(persistence);
+    update();
   }
-
+  function startSession() {
+    try {
+      session = new root.MentorJournalSession({
+        repository: root.MentorData?.repositories?.journal, model: root.MentorJournalData.Model,
+        richText: root.MentorJournalRichText, defaultTitle: () => t("defaultTitle"),
+        draftRepository: root.MentorData?.database ? root.MentorJournalData.createDraftRepository(root.MentorData.database) : null,
+        onHydrateDocument(document) { shell.closeContext(); richEditor.hydrate(document, session.getReadingAnchor()); },
+        onChange(snapshot) { persistence = snapshot; renderPersistence(); }
+      });
+      session.initialize().catch(() => {});
+    } catch (error) {
+      persistence = { ...persistence, status: "error", ready: false, errorCode: error?.code || "JOURNAL_RUNTIME_UNAVAILABLE" };
+      renderPersistence();
+    }
+  }
+  function closeInstantly() {
+    richEditor?.pausePlayback();
+    richEditor?.closeMediaCaptions();
+    view.close(); animation.cancel({ snapTo: "closed" }); session?.flush().catch(() => {}); session?.flushReadingAnchor();
+    if (document.body.dataset.activeView === "journal") cover.focus({ preventScroll: true });
+  }
+  function stopOpening() {
+    animation.cancel();
+    (animation.getSnapshot().state === "open" ? editButton : cover).focus({ preventScroll: true });
+  }
+  function selectPage(side) {
+    stage.dataset.mobilePage = side; richEditor?.selectPage(side); shell?.setPage(side);
+  }
   function imageBounds(image, index) {
     const boxes = [
       { x: 260, y: 45, width: 760, height: 760 },
@@ -121,45 +141,40 @@
 
   function renderStatus(snapshot) {
     const key = statusKey(snapshot);
-    status.textContent = t(key);
+    updateText(status, t(key));
     status.hidden = !["loading", "fallback", "unavailable", "downloadDone"].includes(key);
   }
 
+
   function update(snapshot = animation?.getSnapshot()) {
     if (!snapshot) return;
+    const previous = stage.dataset.bookState;
+    view?.syncAnimation(snapshot);
     stage.dataset.bookState = snapshot.state;
     stage.style.setProperty("--journal-motion-shift", snapshot.state === "closing" ? "-10px" : "10px");
-    host.dataset.ready = String(!loading);
+    host.dataset.ready = String(!loading && persistence.ready);
     host.dataset.animationMode = snapshot.framesAvailable ? "frames" : "static";
-    host.setAttribute("aria-busy", String(loading));
-    editor.hidden = snapshot.state !== "open";
-    cover.hidden = snapshot.state !== "closed";
-    cover.disabled = loading;
-    toggle.disabled = loading;
-    toggle.textContent = t(snapshot.target === 1 ? "closeAction" : "openAction");
+    host.setAttribute("aria-busy", String(loading || persistence.status === "loading"));
+    surface.hidden = snapshot.state !== "open"; cover.hidden = snapshot.state !== "closed";
+    cover.disabled = toggle.disabled = loading || !persistence.ready;
+    updateText(toggle, t(snapshot.target === 1 ? "closeAction" : "openAction"));
     toggle.setAttribute("aria-expanded", String(snapshot.state === "open"));
-    stop.hidden = !snapshot.animating;
-    download.disabled = !hasText();
+    stop.hidden = !snapshot.animating; download.disabled = !hasText();
     retry.hidden = loading || snapshot.framesAvailable;
-    renderStatus(snapshot);
+    renderMode(); renderPager(); renderStatus(snapshot);
+    if (snapshot.state === "open" && previous !== "open") richEditor?.schedule(false);
   }
-
   function renderLanguage() {
     if (!mounted) return;
-    host.querySelectorAll("[data-journal-copy]").forEach((node) => {
-      node.textContent = t(node.dataset.journalCopy);
+    host.querySelectorAll("[data-journal-copy]").forEach((node) => { updateText(node, t(node.dataset.journalCopy)); });
+    cover.setAttribute("aria-label", t("openAction")); canvas.setAttribute("aria-label", t("artwork"));
+    host.querySelectorAll('button[data-journal-label]').forEach((button) => {
+      button.setAttribute("aria-label", t(button.dataset.journalLabel));
+      button.title = t(button.dataset.journalLabel);
     });
-    left.setAttribute("aria-label", t("leftPage"));
-    right.setAttribute("aria-label", t("rightPage"));
-    left.placeholder = t("leftPlaceholder");
-    right.placeholder = t("rightPlaceholder");
-    cover.setAttribute("aria-label", t("openAction"));
-    canvas.setAttribute("aria-label", t("artwork"));
     staticImage.alt = t("artwork");
-    document.getElementById("journalBookLegacyLabel").textContent = t("legacy");
-    update();
+    shell?.renderLanguage(); richEditor?.renderLanguage(); renderPersistence();
   }
-
   function loadAssets() {
     if (loadPromise) return loadPromise;
     loading = true;
@@ -181,167 +196,151 @@
     return loadPromise;
   }
 
+
   function exportText() {
     if (!hasText()) return;
-    const text = [t("fileTitle"), "", t("leftPage"), left.value, "", t("rightPage"), right.value].join("\n");
+    const text = [t("fileTitle"), "", richEditor.text()].join("\n");
     const url = URL.createObjectURL(new Blob(["\ufeff", text], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "kreatorm-journal-prototype.txt";
-    document.body.append(link);
-    link.click();
-    link.remove();
+    const link = document.createElement("a"); link.href = url; link.download = "kreatorm-journal.txt";
+    document.body.append(link); link.click(); link.remove();
     root.setTimeout(() => URL.revokeObjectURL(url), 10000);
-    lastExport = textSnapshot();
-    exportedMessage = true;
-    update();
+    exportedMessage = true; update();
   }
-
   function mount() {
     host = document.getElementById("journalBookPrototype");
     if (!host) return;
-    // Static markup only. User text is kept in these textarea nodes for the
-    // lifetime of the page; language changes and animation never replace them.
-    host.innerHTML = `
-      <div class="journal-book-stage" data-panel="journal-book-stage" data-book-state="closed" data-mobile-page="left">
-        <canvas class="journal-book-canvas" width="1280" height="850" role="img"></canvas>
-        <img class="journal-book-static" alt="" hidden />
-        <img class="journal-book-motion" alt="" aria-hidden="true" hidden />
-        <button class="journal-book-cover" type="button" data-journal-action="open" aria-controls="journalBookPages" disabled></button>
-        <div id="journalBookPages" class="journal-book-editor" data-panel="journal-book-pages" hidden>
-          <div class="journal-book-page-tabs" role="group">
-            <button type="button" data-journal-action="page-left" data-journal-copy="leftPage" aria-pressed="true"></button>
-            <button type="button" data-journal-action="page-right" data-journal-copy="rightPage" aria-pressed="false"></button>
-          </div>
-          <label class="journal-book-page" data-journal-page="left">
-            <span class="journal-book-page-label" data-journal-copy="leftPage"></span>
-            <textarea id="journalBookLeftPage" name="journalBookLeftPage" spellcheck="true"></textarea>
-          </label>
-          <label class="journal-book-page" data-journal-page="right">
-            <span class="journal-book-page-label" data-journal-copy="rightPage"></span>
-            <textarea id="journalBookRightPage" name="journalBookRightPage" spellcheck="true"></textarea>
-          </label>
-        </div>
-      </div>
-      <p class="journal-book-status" role="status" aria-live="polite"></p>
-      <div class="journal-book-controls">
-        <button type="button" data-journal-action="toggle" aria-controls="journalBookPages" disabled></button>
-        <button type="button" data-journal-action="stop" data-journal-copy="stop" hidden></button>
-        <button type="button" data-journal-action="download" data-journal-copy="download" disabled></button>
-        <button type="button" data-journal-action="retry" data-journal-copy="retry" hidden></button>
-      </div>`;
-    stage = host.querySelector(".journal-book-stage");
-    canvas = host.querySelector("canvas");
-    context = canvas.getContext("2d");
-    staticImage = host.querySelector(".journal-book-static");
-    motionImage = host.querySelector(".journal-book-motion");
-    editor = host.querySelector(".journal-book-editor");
-    cover = host.querySelector(".journal-book-cover");
-    status = host.querySelector(".journal-book-status");
-    toggle = host.querySelector('[data-journal-action="toggle"]');
-    stop = host.querySelector('[data-journal-action="stop"]');
-    download = host.querySelector('[data-journal-action="download"]');
-    retry = host.querySelector('[data-journal-action="retry"]');
-    left = document.getElementById("journalBookLeftPage");
-    right = document.getElementById("journalBookRightPage");
-    pageMeasure = left.cloneNode(false);
-    pageMeasure.removeAttribute("id");
-    pageMeasure.removeAttribute("name");
-    pageMeasure.removeAttribute("placeholder");
-    pageMeasure.setAttribute("aria-hidden", "true");
-    pageMeasure.tabIndex = -1;
-    pageMeasure.disabled = true;
-    Object.assign(pageMeasure.style, {
-      position: "absolute", inset: "0", visibility: "hidden", pointerEvents: "none"
+    host.innerHTML = [
+      '<div class="journal-book-workspace" data-panel="journal-book-workspace">',
+      '<div class="journal-book-stage" data-panel="journal-book-stage" data-book-state="closed">',
+      '<canvas class="journal-book-canvas" width="1280" height="850" role="img"></canvas>',
+      '<img class="journal-book-static" alt="" hidden /><img class="journal-book-motion" alt="" aria-hidden="true" hidden />',
+      '<button class="journal-book-cover" type="button" data-journal-action="open" aria-controls="journalBookPages" disabled></button>',
+      '<div id="journalBookPages" class="journal-book-editor" data-panel="journal-book-pages" role="group" hidden>',
+      '<div class="journal-rich-viewport" data-panel="journal-rich-viewport"><div class="journal-rich-mount"></div></div>',
+      '<div class="journal-page-turn" data-panel="journal-page-turn" data-journal-side="left" hidden>',
+      '<button class="journal-page-turn-button" type="button" data-journal-action="previous" data-journal-label="shellPrevious" aria-controls="journalBookPages" hidden>',
+      '<svg viewBox="0 0 40 32" aria-hidden="true" focusable="false"><path d="M22 7C20 11 16 14 11 16C16 17 20 20 22 25M11 16C18 12 25 21 31 15"/><path class="journal-page-turn-flourish" d="M27 10C34 8 36 17 29 21"/></svg></button></div>',
+      '<div class="journal-page-turn" data-panel="journal-page-turn" data-journal-side="right" hidden>',
+      '<button class="journal-page-turn-button" type="button" data-journal-action="next" data-journal-label="shellNext" aria-controls="journalBookPages" hidden>',
+      '<svg viewBox="0 0 40 32" aria-hidden="true" focusable="false"><path d="M18 7C20 11 24 14 29 16C24 17 20 20 18 25M29 16C22 12 15 21 9 15"/><path class="journal-page-turn-flourish" d="M13 10C6 8 4 17 11 21"/></svg></button></div>',
+      '<span class="journal-page-number" data-panel="journal-page-number" data-journal-side="left" aria-hidden="true" hidden></span>',
+      '<span class="journal-page-number" data-panel="journal-page-number" data-journal-side="right" aria-hidden="true" hidden></span>',
+      '<span class="journal-book-pagination journal-book-page-label" role="status" aria-live="polite" hidden></span>',
+      '</div></div>', root.MentorJournalEditorShell.markup(), '</div>',
+      '<p class="journal-book-status" role="status" aria-live="polite"></p>',
+      '<p class="journal-book-save-status journal-book-status" role="status" aria-live="polite"></p>',
+      root.MentorJournalRecoveryView.markup(),
+      '<div class="journal-book-controls">',
+      '<button type="button" data-journal-action="toggle" aria-controls="journalBookPages" disabled></button>',
+      '<button id="journalBookEdit" type="button" data-journal-action="edit" aria-controls="journalBookPages" hidden></button>',
+      '<button id="journalBookDone" type="button" data-journal-action="done-editing" aria-controls="journalBookPages" hidden></button>',
+      '<button type="button" data-journal-action="stop" data-journal-copy="stop" hidden></button>',
+      '<button type="button" data-journal-action="download" data-journal-copy="download" disabled></button>',
+      '<button type="button" data-journal-action="retry" data-journal-copy="retry" hidden></button>',
+      '<button type="button" data-journal-action="retry-save" data-journal-copy="retrySave" hidden></button></div>'
+    ].join("");
+    stage = host.querySelector(".journal-book-stage"); canvas = host.querySelector("canvas"); context = canvas.getContext("2d");
+    surface = host.querySelector(".journal-book-editor"); cover = host.querySelector(".journal-book-cover");
+    staticImage = host.querySelector(".journal-book-static"); motionImage = host.querySelector(".journal-book-motion");
+    status = host.querySelector(".journal-book-status"); saveStatus = host.querySelector(".journal-book-save-status");
+    const button = (action) => host.querySelector('[data-journal-action="' + action + '"]');
+    toggle = button("toggle"); stop = button("stop"); download = button("download"); retry = button("retry"); retrySave = button("retry-save");
+    editButton = button("edit"); doneButton = button("done-editing");
+    recoveryView = new root.MentorJournalRecoveryView({ host, translate: t, getSession: () => session,
+      backup: () => root.MentorIndexedDbAdmin.exportBackup({ allowJournalDrafts: true }) });
+    shell = new root.MentorJournalEditorShell({
+      host, stage, workspace: host.querySelector('[data-panel="journal-book-workspace"]'), translate: t, selectPage,
+      turnPage: (delta) => richEditor?.turn(delta), executeCommand: (name, value) => richEditor?.execute(name, value),
+      captureInsertionContext: () => richEditor?.captureInsertionContext(), clearInsertionContext: () => richEditor?.clearInsertionContext(),
+      insertElement: (type, options) => richEditor?.insertElement(type, options), elementAction: (action, reference) => richEditor?.elementAction(action, reference), clearElementSelection: (focus) => richEditor?.clearElementSelection(focus),
+      placementAction: (action, reference) => richEditor?.placementAction(action, reference),
+      setPosition: (reference, values) => richEditor?.setPosition(reference, values), selectElement: (id) => richEditor?.selectElement(id),
+      importAttachment: (file) => richEditor?.importAttachment(file),
+      captureMediaContext: () => richEditor?.avContext(),
+      importImages: (files) => richEditor?.importImages(files), updateImageCaption: (reference, caption) => richEditor?.updateImageCaption(reference, caption),
+      replaceImage: (reference, file) => richEditor?.replaceImage(reference, file),
+      importAV: (file, kind) => richEditor?.importAV(file, kind), startRecording: () => richEditor?.startRecording(), stopRecording: () => richEditor?.stopRecording(), cancelRecording: () => richEditor?.cancelRecording(), insertRecording: () => richEditor?.insertRecording(),
+      goSpread: (index) => richEditor?.goSpread(index), setNavigationTitle: (value) => richEditor?.setNavigationTitle(value), retryPosition: () => session?.flushReadingAnchor()
     });
-    left.parentElement.append(pageMeasure);
+    richEditor = new root.MentorJournalRichEditor({
+      stage, viewport: host.querySelector(".journal-rich-viewport"), mount: host.querySelector(".journal-rich-mount"),
+      translate: t, model: root.MentorJournalData.Model,
+      getMedia: (owner, id) => session.getMedia(owner, id), getMediaContext: () => session?.getMediaContext(), stageMedia: (records, owner) => session.stageMedia(records, owner),
+      onChange(document) { session.queueDocumentContent(document); exportedMessage = false; download.disabled = !hasText(); },
+      onState(state) { shell.setEditorState(state); },
+      onRecordingState(state) { shell.setRecordingState(state); },
+      onLayout(page) { shell.setLayout(page); renderPager(page); },
+      onDirectImageTransform() { shell.closeContext(false, { preserveSelection: true }); },
+      onReplaceImage(reference) { return shell.openImagePicker(reference); },
+      onAnchor(anchor) { if (anchor) session?.queueReadingAnchor(anchor); },
+      onError(error) { editorError = error?.code || error?.name || null; renderPersistence(); }
+    });
     mediaQuery = root.matchMedia("(prefers-reduced-motion: reduce)");
-    animation = new root.JournalBookAnimation({
-      frameCount: FRAME_URLS.length,
-      duration: 240,
-      frameThresholds: [0.42, 0.58],
-      framesAvailable: false,
-      reducedMotion: mediaQuery.matches,
-      onFrame: draw,
-      onStateChange: update
-    });
+    view = new root.MentorJournalViewState({ flush: () => session?.flush() || Promise.resolve(), isReady: () => persistence.ready, onChange: renderMode });
+    animation = new root.JournalBookAnimation({ frameCount: FRAME_URLS.length, duration: 240, frameThresholds: [.42, .58],
+      framesAvailable: false, reducedMotion: mediaQuery.matches, onFrame: draw, onStateChange: update });
     mediaQuery.addEventListener("change", (event) => animation.setReducedMotion(event.matches));
     host.addEventListener("click", (event) => {
       if (root.MentorUIEvents.isTextEditingEvent(event)) return;
-      const button = event.target.closest("button[data-journal-action]");
-      if (!button || !host.contains(button) || button.disabled) return;
-      const action = button.dataset.journalAction;
+      const control = event.target.closest("button[data-journal-action]");
+      if (!control || !host.contains(control) || control.disabled) return;
+      const action = control.dataset.journalAction;
       if (action === "open" || action === "toggle") {
         exportedMessage = false;
-        if (action === "open") animation.open();
-        else animation.toggle();
-      } else if (action === "stop") animation.cancel();
+        if (action === "open") { toggle.focus({ preventScroll: true }); animation.open(); }
+        else if (animation.getSnapshot().target === 1) closeInstantly(); else animation.open();
+      } else if (action === "edit") { if (view.edit()) richEditor.focus(); }
+      else if (action === "done-editing") view.exitEditor();
+      else if (action === "stop") stopOpening();
+      else if (action === "previous" || action === "next") richEditor.turn(action === "next" ? 1 : -1);
       else if (action === "download") exportText();
       else if (action === "retry") loadAssets();
-      else if (action === "page-left" || action === "page-right") {
-        selectPage(action === "page-left" ? "left" : "right");
-      }
-    });
-    host.addEventListener("beforeinput", (event) => {
-      if (event.target === left) pendingEdit = editSnapshot();
-    });
-    host.addEventListener("input", (event) => {
-      if (event.target !== left && event.target !== right) return;
-      lastTransfer = null;
-      if (event.target === left && !event.isComposing) continueOnRight(pendingEdit);
-      pendingEdit = null;
-      exportedMessage = false;
-      download.disabled = !hasText();
-      renderStatus(animation.getSnapshot());
-      // No parent rerender, animation, or storage write while typing.
-    });
-    host.addEventListener("compositionend", (event) => {
-      if (event.target === left) continueOnRight(null);
+      else if (action === "retry-save") { if (session) session.retry().catch(() => {}); else startSession(); }
     });
     host.addEventListener("keydown", (event) => {
-      if ((event.target === left || event.target === right) && (event.ctrlKey || event.metaKey) &&
-          !event.shiftKey && event.key.toLowerCase() === "z" && lastTransfer &&
-          left.value === lastTransfer.left && right.value === lastTransfer.right) {
-        event.preventDefault();
-        const before = lastTransfer.before;
-        lastTransfer = null;
-        left.value = before.left;
-        right.value = before.right;
-        selectPage("left");
-        left.focus({ preventScroll: true });
-        left.setSelectionRange(before.start, before.end);
-        download.disabled = !hasText();
-        return;
-      }
-      if (root.MentorUIEvents.isTextEditingEvent(event)) return;
-      if (event.key !== "Escape") return;
-      const snapshot = animation.getSnapshot();
-      if (snapshot.animating) animation.cancel();
-      else if (snapshot.state === "open") animation.close();
+      if (root.MentorJournalAVViews.isControlEvent(event)) return;
+      if (root.MentorUIEvents.isTextEditingEvent(event) || event.target.closest("input, select, [contenteditable]") || event.key !== "Escape") return;
+      if (animation.getSnapshot().animating) stopOpening();
+      else if (view.getSnapshot().mode === "editor") view.exitEditor();
+      else if (animation.getSnapshot().state === "open") closeInstantly();
     });
     root.addEventListener("beforeunload", (event) => {
-      if (textSnapshot() === lastExport) return;
-      event.preventDefault();
-      event.returnValue = "";
+      richEditor.clearInsertionContext(); richEditor.pausePlayback();
+      session?.flushReadingAnchor();
+      if (!session?.hasUnsavedChanges()) return;
+      session.flush().catch(() => {}); event.preventDefault(); event.returnValue = "";
     });
-    mounted = true;
-    renderLanguage();
-    loadAssets();
+    document.addEventListener("visibilitychange", () => { if (document.hidden) { richEditor.clearInsertionContext(); richEditor.pausePlayback(); session?.flush().catch(() => {}); session?.flushReadingAnchor(); } });
+    mounted = true; renderLanguage(); loadAssets(); startSession();
   }
-
   root.MentorJournalBookPrototype = Object.freeze({
-    activate() {
-      if (!mounted) mount();
-      else renderLanguage();
-    },
-    deactivate() {
-      if (!mounted) return;
+    activate() { if (!mounted) mount(); else { shell.activate(view.getSnapshot()); renderLanguage(); richEditor.schedule(false); } },
+    async deactivate() {
+      if (!mounted) return true;
+      shell.deactivate(); view.cancelPendingExit();
+      richEditor.closeMediaCaptions();
+      richEditor.clearInsertionContext(); richEditor.pausePlayback();
       const snapshot = animation.getSnapshot();
       if (snapshot.animating) animation.cancel({ snapTo: snapshot.target === 1 ? "open" : "closed" });
+      try { await session?.flush(); await session?.flushReadingAnchor(); return true; }
+      catch (_) { if (document.body.dataset.activeView === "journal") shell.activate(view.getSnapshot()); return false; }
     },
-    renderLanguage,
+    flushSave: () => session?.flush() || Promise.resolve(), flushReadingAnchor: () => session?.flushReadingAnchor() || Promise.resolve(), renderLanguage,
+    flushRecovery: () => session?.checkpointDraft() || Promise.resolve(),
+    async prepareBackup(options = {}) {
+      if (!session?.ready) return null;
+      try {
+        await session.flush(); await session.flushReadingAnchor();
+        return { canonicalSaved: true, recoveryIncluded: false };
+      } catch (error) {
+        await session.checkpointDraft();
+        if (!options.allowDrafts || !await session.verifyCurrentCheckpoint()) throw error;
+        return { canonicalSaved: false, recoveryIncluded: true };
+      }
+    },
     getSnapshot() {
-      return mounted ? { ...animation.getSnapshot(), loading, hasText: hasText() } : null;
+      return mounted ? { ...animation.getSnapshot(), ...view.getSnapshot(), loading: loading || persistence.status === "loading",
+        hasText: hasText(), persistence: { ...persistence }, shell: shell.getSnapshot(), pages: { ...richEditor.page }, editorError } : null;
     }
   });
 })(window);

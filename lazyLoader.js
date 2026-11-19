@@ -9,7 +9,8 @@
 
   const FEATURES = {
     journal: {
-      scripts: ["js/i18n/journal-book-prototype.js", "js/journal/prototype/book-animation.js", "js/journal/prototype/book-prototype.js"].map((src) => `${src}?v=20261113-book-07`),
+      hydrateAfterScripts: true,
+      scripts: ["js/i18n/journal-book-prototype.js", "js/vendor/journal-richtext.bundle.js", "js/journal/prototype/book-animation.js", "js/journal/services/journal-session.service.js", "js/journal/services/journal-view-state.js", "js/journal/services/journal-book-layout.js", "js/journal/services/journal-image-preparer.js", "js/journal/services/journal-media-views.js", "js/journal/services/journal-av-preparer.js", "js/journal/services/journal-audio-recorder.js", "js/journal/services/journal-av-views.js", "js/journal/services/journal-positioned-view.js", "js/journal/services/journal-placement-controller.js", "js/journal/services/journal-attachment-view.js", "js/journal/services/journal-drawing-composer.js", "js/journal/services/journal-rich-editor.js", "js/journal/services/journal-editor-shell.js", "js/journal/services/journal-recovery-view.js", "js/journal/prototype/book-prototype.js"].map((src) => `${src}?v=20261119-journal-centered-book-01`),
       ready: () => Boolean(window.MentorJournalBookPrototype?.activate)
     },
     calendar: {

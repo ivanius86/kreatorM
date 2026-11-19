@@ -4,6 +4,7 @@
   "private": true,
   "description": "KreatorM local-first application",
   "scripts": {
+    "build:journal": "node scripts/build-journal.cjs",
     "start": "node server.js",
     "check:gemini": "node server.js --check-gemini",
     "test": "npm run test:mentor && npm run test:storage && npm run test:nutrition && npm run test:research && npm run test:journal",
@@ -17,9 +18,19 @@
   },
   "dependencies": {
     "dexie": "4.4.4",
-    "fflate": "0.8.3"
+    "fflate": "0.8.3",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.1",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.0",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.6",
+    "prosemirror-view": "1.42.9"
   },
   "devDependencies": {
-    "fake-indexeddb": "6.2.5"
+    "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.5",
+    "jsdom": "31.0.1"
   }
 }

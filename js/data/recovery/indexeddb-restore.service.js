@@ -2,6 +2,7 @@
   "use strict";
 
   const idb = root.MentorIndexedDB = root.MentorIndexedDB || {};
+  const currentSchema = () => idb.CurrentSchema || idb.SchemaV1;
 
   function fail(code, message, details) {
     const error = new Error(message);
@@ -31,7 +32,14 @@
   }
 
   async function transactionalReplace(database, stores, options) {
-    const names = [...idb.SchemaV1.storeNames];
+    const names = [...currentSchema().storeNames];
+    if (names.some((name) => !Array.isArray(stores[name]))) {
+      fail("INDEXEDDB_RESTORE_STORE_SET_INCOMPLETE", "Replacement requires every current store.");
+    }
+    if (names.includes("journals")) {
+      if (!root.MentorJournalData?.Model) fail("JOURNAL_VALIDATOR_UNAVAILABLE", "Journal validation is required before replacement.");
+      root.MentorJournalData.Model.validateStores(stores);
+    }
     return idb.TransactionHelper.run(
       database,
       "rw",
@@ -115,7 +123,7 @@
     }
 
     const targetStores = Object.fromEntries(
-      idb.SchemaV1.storeNames.map((name) => [name, clone(incoming.stores[name])])
+      currentSchema().storeNames.map((name) => [name, clone(incoming.stores[name])])
     );
     const currentEpoch = await idb.CrossTabCoordinationService.readEpoch(
       database
@@ -127,7 +135,7 @@
       updatedAt: new Date().toISOString()
     };
     targetStores.meta = [
-      ...targetStores.meta.filter((record) =>
+      ...targetStores.meta.map((record) => typeof record.key === "string" && record.key.startsWith("journal:draft:v1:") ? { ...record, quarantined: true } : record).filter((record) =>
         record.key !== idb.CrossTabCoordinationService.EPOCH_KEY
       ),
       nextEpoch

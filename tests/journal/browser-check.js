@@ -87,132 +87,89 @@ async function main() {
   await wait("Boolean(window.MentorAppReadyPromise)");
   await evaluate("MentorAppReadyPromise");
   await evaluate("MentorI18n.setLanguage('sr')");
-  const durableSnapshot = "(async () => JSON.stringify(Object.fromEntries(await Promise.all(MentorData.database.tables.filter(t => !['meta','settings'].includes(t.name)).map(async t => [t.name,await t.toArray()])))))()";
+  const durableSnapshot = "(async () => JSON.stringify(Object.fromEntries(await Promise.all(MentorData.database.tables.filter(t => !['meta','settings','journals','journalDocuments'].includes(t.name)).map(async t => [t.name,await t.toArray()])))))()";
   const beforeData = await evaluate(durableSnapshot);
   await evaluate("setView('journal')");
   await ready();
-  assert.equal((await state()).framesAvailable, true);
   assert.equal((await state()).state, "closed");
   const closedWidth = await evaluate("document.querySelector('.journal-book-stage').getBoundingClientRect().width");
-  await screenshot("journal-prototype-closed.png");
-
   await action("open");
-  assert.equal((await state()).state, "opening");
-  assert.equal(await evaluate("document.getElementById('journalBookPages').hidden"), true);
   await wait("MentorJournalBookPrototype.getSnapshot().state === 'open'");
-  await sleep(220);
-  assert.ok(await evaluate("document.querySelector('.journal-book-stage').getBoundingClientRect().width") > closedWidth, "open book enlarges");
-  assert.equal((await state()).frameIndex, 2);
-  assert.equal(await evaluate("document.getElementById('journalBookPages').hidden"), false);
-  assert.equal(await evaluate("document.getElementById('journalBookLeftPage').placeholder"), "Počni ovde");
-  assert.equal(await evaluate("document.getElementById('journalBookRightPage').placeholder"), "");
-  await screenshot("journal-prototype-open.png");
-
-  await evaluate("window.prototypeField=document.getElementById('journalBookLeftPage'); prototypeField.focus(); prototypeField.value='Danas pišem. Čuvam ž, š, ć i <img src=x onerror=alert(1)>.'; prototypeField.dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('journalBookRightPage').value='Druga stranica.\\nNovi red.'; document.getElementById('journalBookRightPage').dispatchEvent(new Event('input',{bubbles:true})); prototypeField.setSelectionRange(5,5); prototypeField.click()");
-  assert.equal((await state()).state, "open");
-  assert.equal(await evaluate("document.activeElement === prototypeField && prototypeField.selectionStart === 5"), true);
-  await evaluate("MentorI18n.setLanguage('en')");
-  assert.equal(await evaluate("prototypeField === document.getElementById('journalBookLeftPage') && prototypeField.value.startsWith('Danas pišem.') && document.activeElement === prototypeField && prototypeField.selectionStart === 5"), true);
-  assert.equal(await evaluate("document.querySelector('[data-journal-action=toggle]').textContent"), "Close book");
-  await click('[data-panel="journal-book-stage"]');
-  assert.equal((await state()).state, "open");
-
-  await evaluate(`(() => {
-    const l = document.getElementById('journalBookLeftPage');
-    const r = document.getElementById('journalBookRightPage');
-    window.pageFlowOriginal = { left: l.value, right: r.value };
-    window.pageFlowText = Array.from({length:18}, (_, i) => 'Red ' + (i+1) + ': Čćžšđ 😀').join(String.fromCharCode(10));
-    l.focus();
-    l.dispatchEvent(new InputEvent('beforeinput', {bubbles:true,inputType:'insertFromPaste'}));
-    l.value = pageFlowText;
-    l.setSelectionRange(l.value.length,l.value.length);
-    l.dispatchEvent(new InputEvent('input', {bubbles:true,inputType:'insertFromPaste'}));
-  })()`);
-  assert.equal(await evaluate("document.activeElement === document.getElementById('journalBookRightPage')"), true, "full left page moves the caret right");
-  assert.equal(await evaluate("prototypeField.value + document.getElementById('journalBookRightPage').value === pageFlowText + pageFlowOriginal.right"), true, "page flow preserves pasted text and existing right-page content");
-  assert.equal(await evaluate("prototypeField.scrollHeight <= prototypeField.clientHeight + 1 && prototypeField.scrollTop === 0"), true, "left page fits without internal scrolling");
-  assert.equal(await evaluate("getComputedStyle(prototypeField).overflowY"), "hidden");
-  assert.equal(await evaluate("getComputedStyle(prototypeField).outlineStyle"), "none");
-  await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}))");
-  assert.equal(await evaluate("prototypeField.value === pageFlowOriginal.left && document.getElementById('journalBookRightPage').value === pageFlowOriginal.right && document.activeElement === prototypeField"), true, "undo restores both pages together");
-  await evaluate(`(() => {
-    prototypeField.value = pageFlowText;
-    prototypeField.setSelectionRange(prototypeField.value.length,prototypeField.value.length);
-    prototypeField.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
-  })()`);
-  assert.equal(await evaluate("document.activeElement === prototypeField && prototypeField.value === pageFlowText"), true, "IME composition is not interrupted");
-  await evaluate("prototypeField.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}))");
-  assert.equal(await evaluate("prototypeField.value + document.getElementById('journalBookRightPage').value === pageFlowText + pageFlowOriginal.right"), true);
-  await evaluate("prototypeField.value=pageFlowOriginal.left;document.getElementById('journalBookRightPage').value=pageFlowOriginal.right;prototypeField.dispatchEvent(new Event('input',{bubbles:true}));prototypeField.focus()");
-
-  await action("toggle");
   await sleep(150);
-  const progress = (await state()).progress;
-  assert.ok(progress > 0 && progress < 1);
-  await action("toggle");
-  assert.equal((await state()).state, "opening");
-  await wait("MentorJournalBookPrototype.getSnapshot().state === 'open'");
-  for (let index = 0; index < 8; index++) await action("toggle");
-  await wait("MentorJournalBookPrototype.getSnapshot().state === 'open'");
-  await action("toggle");
-  await action("stop");
-  assert.equal((await state()).animating, false);
-  await evaluate("setView('dashboard'); setView('journal')");
-  assert.equal(await evaluate("prototypeField === document.getElementById('journalBookLeftPage') && prototypeField.value.startsWith('Danas pišem.')"), true);
-
-  await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-  await sleep(80);
-  if ((await state()).state === "open") await action("toggle");
-  await action("toggle");
-  assert.equal((await state()).state, "open");
-  assert.equal((await state()).animating, false);
-
-  for (const [width, height] of [[1280,720],[1920,1080],[3840,2160],[390,844]]) {
-    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
-    await sleep(80);
-    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true, "no horizontal overflow at " + width);
-    assert.equal(await evaluate("(() => {const r=document.querySelector('.journal-book-stage').getBoundingClientRect();return Math.abs(r.width/r.height-1280/850)<.01})()"), true);
-  }
-  await action("page-right");
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-journal-page=left]')).display"), "none");
-  assert.equal(await evaluate("document.getElementById('journalBookRightPage').value"), "Druga stranica.\nNovi red.");
-  await evaluate("document.getElementById('journalBookPrototype').scrollIntoView()");
-  await screenshot("journal-prototype-mobile.png");
-  await action("page-left");
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-journal-page=right]')).display"), "none");
-  await evaluate("prototypeField.focus();prototypeField.value=pageFlowText;prototypeField.setSelectionRange(prototypeField.value.length,prototypeField.value.length);prototypeField.dispatchEvent(new Event('input',{bubbles:true}))");
-  assert.equal(await evaluate("document.querySelector('.journal-book-stage').dataset.mobilePage === 'right' && document.activeElement === document.getElementById('journalBookRightPage')"), true, "mobile overflow switches to the visible right page");
-  assert.equal(await evaluate("prototypeField.value + document.getElementById('journalBookRightPage').value === pageFlowText + pageFlowOriginal.right"), true);
-  await evaluate("prototypeField.value=pageFlowOriginal.left;document.getElementById('journalBookRightPage').value=pageFlowOriginal.right;prototypeField.dispatchEvent(new Event('input',{bubbles:true}))");
-  assert.equal(await evaluate(durableSnapshot), beforeData, "prototype leaves durable app domains untouched");
-
+  assert.equal((await state()).mode, "reading");
+  assert.equal(await evaluate("document.querySelector('.journal-rich-content').getAttribute('contenteditable')"), "false");
+  const bounds = await evaluate("document.querySelector('.journal-book-stage').getBoundingClientRect().toJSON()");
+  assert.ok(bounds.width > closedWidth);
+  await action("edit");
+  assert.deepEqual(await evaluate("document.querySelector('.journal-book-stage').getBoundingClientRect().toJSON()"), bounds);
+  await evaluate("window.prototypeField = document.querySelector('.journal-rich-content'); prototypeField.focus()");
+  await cdp("Input.insertText", { text: "Danas pišem. Čćžšđ 😀" });
+  await wait("MentorJournalBookPrototype.getSnapshot().hasText && MentorJournalBookPrototype.getSnapshot().persistence.dirty");
+  await evaluate("(() => { const r=document.createRange(); r.selectNodeContents(prototypeField); const s=getSelection(); s.removeAllRanges(); s.addRange(r); document.dispatchEvent(new Event('selectionchange')); })()");
+  await sleep(50);
+  await click('[data-journal-rich-command="bold"]');
+  await wait("Boolean(prototypeField.querySelector('strong'))");
+  await evaluate("(() => { const c=document.querySelector('[data-journal-rich-value=fontFamily]'); c.value='Arial'; c.dispatchEvent(new Event('change',{bubbles:true})); })()");
+  assert.equal(await evaluate("prototypeField.textContent.includes('Čćžšđ')"), true);
+  const formatted = await evaluate("prototypeField.innerHTML");
+  await action("done-editing");
+  await wait("MentorJournalBookPrototype.getSnapshot().mode === 'reading'");
+  assert.equal((await state()).persistence.status, "saved");
+  await action("edit");
+  assert.equal(await evaluate("prototypeField === document.querySelector('.journal-rich-content')"), true);
+  await click('[data-journal-rich-command="undo"]');
+  await click('[data-journal-rich-command="redo"]');
+  assert.equal(await evaluate("prototypeField.innerHTML"), formatted);
+  await click('[data-journal-shell-action="choose"]');
+  await click('[data-panel="journal-tool-chooser"] [data-shell-tool="drawing"]');
+  assert.equal(await evaluate("document.querySelector('[data-journal-shell-action=apply-tool]').disabled"), true);
+  await click('[data-journal-shell-action="close-context"]');
+  assert.equal((await state()).mode, "editor");
+  await evaluate("MentorI18n.setLanguage('en')");
+  assert.equal(await evaluate("document.querySelector('[data-journal-rich-command=bold]').title"), "Bold");
+  await evaluate("prototypeField.focus(); getSelection().collapseToEnd()");
+  await cdp("Input.insertText", { text: "\n" + Array.from({ length: 70 }, (_, i) => "Red " + (i + 1) + ": Čćžšđ 😀 long document.").join("\n") });
+  await wait("MentorJournalBookPrototype.getSnapshot().pages.count > 1");
+  await evaluate("MentorJournalBookPrototype.flushSave()");
+  await action("done-editing"); await wait("MentorJournalBookPrototype.getSnapshot().mode === 'reading'");
+  await action("previous");
+  assert.equal(await evaluate("document.querySelector('.journal-rich-viewport').scrollLeft"), 0);
+  assert.equal(await evaluate("document.querySelector('.journal-rich-viewport').scrollTop"), 0);
+  assert.equal(await evaluate(durableSnapshot), beforeData, "Journal leaves other domains untouched");
   await action("download");
   let downloaded;
   for (let index = 0; index < 100; index++) {
-    try { downloaded = await fs.readFile(path.join(downloadPath,"kreatorm-journal-prototype.txt"), "utf8"); break; }
+    try { downloaded = await fs.readFile(path.join(downloadPath,"kreatorm-journal.txt"), "utf8"); break; }
     catch (_) { await sleep(50); }
   }
-  assert.ok(downloaded?.includes("Danas pišem.") && downloaded.includes("Druga stranica.\nNovi red."));
+  assert.ok(downloaded?.includes("Danas pišem.") && downloaded.includes("Čćžšđ"));
+  await action("toggle");
+  assert.equal((await state()).state, "closed");
+  assert.equal((await state()).animating, false);
+  await action("open"); await wait("MentorJournalBookPrototype.getSnapshot().state === 'open'");
+  assert.equal((await state()).mode, "reading");
+  await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  for (const [width, height] of [[1280,720],[1920,1080],[3840,2160],[390,844]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    await sleep(100);
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true, "no horizontal overflow at " + width);
+    assert.equal(await evaluate("(() => {const r=document.querySelector('.journal-book-stage').getBoundingClientRect();return Math.abs(r.width/r.height-1280/850)<.01})()"), true);
+  }
+  await screenshot("journal-rich-mobile.png");
   await cdp("Network.setBlockedURLs", { urls: ["*assets/journal/book-prototype/knjigice/half-open.png"] });
   await evaluate("window.__journalBeforeReload = true");
   await cdp("Page.reload", { ignoreCache: true });
   await wait("!window.__journalBeforeReload && document.readyState === 'complete' && Boolean(window.MentorAppReadyPromise)");
-  await evaluate("MentorAppReadyPromise");
-  await evaluate("setView('journal')");
-  await ready();
+  await evaluate("MentorAppReadyPromise"); await evaluate("setView('journal')"); await ready();
   assert.equal((await state()).framesAvailable, false);
-  assert.equal((await state()).hasText, false, "prototype does not imply permanent storage");
+  assert.equal((await state()).hasText, true);
   await action("open");
-  assert.equal((await state()).state, "open");
-  assert.equal((await state()).animating, false);
-  assert.equal(await evaluate("document.getElementById('journalBookPages').hidden"), false);
-  await cdp("Network.setBlockedURLs", { urls: [] });
-  await action("retry");
-  await ready();
-  assert.equal((await state()).framesAvailable, true);
+  assert.equal((await state()).mode, "reading");
+  assert.equal(await evaluate("Boolean(document.querySelector('.journal-rich-content strong'))"), true);
+  await cdp("Network.setBlockedURLs", { urls: [] }); await action("retry"); await ready();
   assert.deepEqual(errors, []);
   assert.equal(requests.filter((request) => request.method === "POST" && request.url.includes("/api/mentor/")).length, 0);
-  console.log("PASS: journal animation/editor/page flow/no scrollbars/no writing outline/placeholder/overflow text preservation/undo/IME/mobile page switch/SR+EN/focus/session/export/static fallback/retry/720p/1080p/4K/no domain writes/no AI requests.");
+  console.log("PASS: Journal rich writing/formatting/history/confirmed save/reload/instant close/SR+EN/derived pages/responsive/fallback/no provider requests.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(async () => {

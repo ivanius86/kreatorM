@@ -11,6 +11,7 @@
       financeDashboard: [repositories.goals, repositories.finance, repositories.assets],
       finance: [repositories.goals, repositories.ideas, repositories.finance, repositories.assets, repositories.comparisons],
       nutrition: [repositories.nutritionFoodData, repositories.nutritionInventoryData, repositories.media],
+      journal: [repositories.journal],
       calendar: [repositories.goals, repositories.calendar]
     };
     return (map[featureName] || []).filter(Boolean);

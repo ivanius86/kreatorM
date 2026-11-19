@@ -3,6 +3,8 @@
 
   const idb = root.MentorIndexedDB = root.MentorIndexedDB || {};
   const phase0 = root.MentorDataPhase0 = root.MentorDataPhase0 || {};
+  const currentSchema = () => idb.CurrentSchema || idb.SchemaV1;
+  const databaseSchema = (database) => database.kreatormSchema || currentSchema();
   const REPORT_PATHS = Object.freeze({
     migration: "reports/migration.json",
     validation: "reports/validation.json",
@@ -20,7 +22,7 @@
     if (!database?.table || !database?.transaction) {
       fail("INDEXEDDB_DATABASE_REQUIRED", "An open Dexie database is required.");
     }
-    if (!idb.SchemaV1 || !phase0.BackupChecksumService ||
+    if (!currentSchema() || !phase0.BackupChecksumService ||
         !phase0.BackupManifestSchema || !phase0.ZipBackupService) {
       fail("INDEXEDDB_BACKUP_RUNTIME_UNAVAILABLE", "IndexedDB backup services are not loaded.");
     }
@@ -267,7 +269,7 @@
 
   async function captureSnapshot(database) {
     requireRuntime(database);
-    const names = idb.SchemaV1.storeNames;
+    const names = databaseSchema(database).storeNames;
     return idb.TransactionHelper.run(database, "r", names, async ({ table }) => {
       const stores = {};
       for (const name of names) stores[name] = await table(name).toArray();
@@ -318,6 +320,7 @@
   }
 
   async function prepareBundle(database, snapshot, options) {
+    const schema = databaseSchema(database);
     const createdAt = options.createdAt || new Date().toISOString();
     const binaryEntries = [];
     const binaryManifest = [];
@@ -326,7 +329,7 @@
     const domains = {};
     const documents = {};
 
-    for (const storeName of idb.SchemaV1.storeNames) {
+    for (const storeName of schema.storeNames) {
       const document = await serializeStore(storeName, snapshot[storeName], {
         binaryEntries,
         binaryManifest,
@@ -419,9 +422,9 @@
       appVersion: options.appVersion || root.MENTOR_APP_VERSION || "unknown",
       sourceMode: "indexeddb",
       database: {
-        name: idb.SchemaV1.databaseName,
-        structuralVersion: idb.SchemaV1.structuralVersion,
-        dataVersion: idb.SchemaV1.dataVersion
+        name: schema.databaseName,
+        structuralVersion: schema.structuralVersion,
+        dataVersion: schema.dataVersion
       },
       entries: entrySummaries,
       domains,
@@ -434,7 +437,7 @@
     });
     manifest.indexeddb = {
       schemaVersion: 1,
-      storeNames: [...idb.SchemaV1.storeNames],
+      storeNames: [...schema.storeNames],
       storeParity: Object.fromEntries(Object.entries(domains).map(
         ([store, summary]) => [store, {
           count: summary.count,
@@ -580,21 +583,30 @@
   }
 
   function assertCompleteStores(manifest) {
-    const expected = [...idb.SchemaV1.storeNames].sort();
+    const schema = manifest.database?.structuralVersion === 1
+      ? idb.SchemaV1
+      : manifest.database?.structuralVersion === 2 ? idb.SchemaV2 : null;
+    if (!schema || manifest.database?.name !== schema.databaseName ||
+        manifest.database?.dataVersion !== schema.dataVersion || manifest.indexeddb?.schemaVersion !== 1) {
+      fail("INDEXEDDB_BACKUP_DATABASE_INCOMPATIBLE", "Backup database identity or schema version is incompatible.");
+    }
+    const expected = [...schema.storeNames].sort();
     const actual = [...(manifest.indexeddb?.storeNames || [])].sort();
     if (JSON.stringify(expected) !== JSON.stringify(actual)) {
-      fail("INDEXEDDB_BACKUP_STORE_SET_INCOMPLETE", "Backup does not contain the complete v1 store set.", { expected, actual });
+      fail("INDEXEDDB_BACKUP_STORE_SET_INCOMPLETE", "Backup does not contain the complete store set for its declared schema.", { expected, actual });
     }
-    if (manifest.database?.name !== idb.SchemaV1.databaseName ||
-        manifest.database?.structuralVersion !== idb.SchemaV1.structuralVersion ||
-        manifest.database?.dataVersion !== idb.SchemaV1.dataVersion) {
-      fail("INDEXEDDB_BACKUP_DATABASE_INCOMPATIBLE", "Backup database identity or schema version is incompatible.");
+    const domains = Object.keys(manifest.domains || {}).sort();
+    const dataEntries = manifest.entries.filter((entry) => entry.path.startsWith("data/")).map((entry) => entry.path).sort();
+    if (JSON.stringify(domains) !== JSON.stringify(expected) ||
+        JSON.stringify(dataEntries) !== JSON.stringify(expected.map((name) => `data/${name}.json`).sort())) {
+      fail("INDEXEDDB_BACKUP_STORE_SET_INCOMPLETE", "Backup domain documents do not match its declared schema.");
     }
     for (const path of Object.values(REPORT_PATHS)) {
       if (!manifest.entries.some((entry) => entry.path === path)) {
         fail("INDEXEDDB_BACKUP_REPORT_MISSING", "A required report is missing.", { path });
       }
     }
+    return schema;
   }
 
   function assertUniqueKeys(store, records) {
@@ -637,7 +649,7 @@
     if (manifest.sourceMode !== "indexeddb") {
       fail("INDEXEDDB_BACKUP_SOURCE_MODE_REQUIRED", "Only a post-cutover IndexedDB backup can be restored.");
     }
-    assertCompleteStores(manifest);
+    const sourceSchema = assertCompleteStores(manifest);
     const binaryIndex = new Map(
       (manifest.indexeddb?.binaryEntries || []).map((entry) => [entry.path, entry])
     );
@@ -660,7 +672,7 @@
     }
     const usedBinaries = new Set();
     const stores = {};
-    for (const store of idb.SchemaV1.storeNames) {
+    for (const store of sourceSchema.storeNames) {
       const path = `data/${store}.json`;
       const document = decodeJson(validated.files[path], path);
       if (document?.version !== 1 || document?.store !== store ||
@@ -700,6 +712,27 @@
       }
     }
     assertCutoverMeta(stores, options);
+    // Original checksums, declared store set and references are validated before
+    // adding stores which did not exist in a known historical schema.
+    if (sourceSchema.structuralVersion === 1 && currentSchema().structuralVersion === 2) {
+      stores.journals = [];
+      stores.journalDocuments = [];
+    }
+    if (stores.journals !== undefined) {
+      if (!root.MentorJournalData?.Model) {
+        fail("JOURNAL_VALIDATOR_UNAVAILABLE", "Journal validation is required for this backup schema.");
+      }
+      root.MentorJournalData.Model.validateStores(stores);
+      // New flowing images have explicit immutable metadata. Historical positioned
+      // media keep their earlier contract; do not reinterpret or limit those records.
+      const mediaIds = new Set(stores.journalDocuments.flatMap((document) => root.MentorJournalData.Model.mediaReferences(document).map((item) => item.mediaId)));
+      await Promise.all([...mediaIds].map(async (id) => {
+        const record = stores.media.find((item) => item.id === id);
+        const inspected = record.kind === "attachment" ? await root.MentorJournalData.AttachmentPolicy.inspect(record.blob, record.filename, { cryptoApi: options.cryptoApi })
+          : record.kind === "image" ? await root.MentorJournalData.MediaPolicy.inspect(record.blob, { cryptoApi: options.cryptoApi }) : await root.MentorJournalData.AVPolicy.inspect(record.blob, record.kind, { cryptoApi: options.cryptoApi });
+        if (Object.keys(inspected).some((key) => inspected[key] !== record[key])) fail("JOURNAL_MEDIA_INVALID", "Journal media bytes do not match their metadata.");
+      }));
+    }
     return {
       status: "valid",
       manifest,
@@ -708,7 +741,9 @@
       zipByteSize: validated.zipByteSize,
       parity: {
         valid: true,
-        storeCount: idb.SchemaV1.storeNames.length,
+        storeCount: Object.keys(stores).length,
+        sourceStructuralVersion: sourceSchema.structuralVersion,
+        normalizedStructuralVersion: currentSchema().structuralVersion,
         recordCount: Object.values(stores).reduce((sum, records) => sum + records.length, 0),
         mediaRecordCount: stores.media.length,
         binaryCount: binaryIndex.size
@@ -718,7 +753,7 @@
 
   async function compareStores(expectedStores, actual, options = {}) {
     const mismatches = [];
-    for (const store of idb.SchemaV1.storeNames) {
+    for (const store of currentSchema().storeNames) {
       const expectedBundle = await serializeStore(store, expectedStores[store], {
         binaryEntries: [],
         binaryManifest: [],

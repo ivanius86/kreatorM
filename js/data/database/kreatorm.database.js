@@ -22,7 +22,7 @@
     const Dexie = requireDexie(DexieConstructor);
     return class KreatormDatabase extends Dexie {
       constructor(options = {}) {
-        const schema = options.schema || namespace.SchemaV1;
+        const schema = options.schema || namespace.CurrentSchema || namespace.SchemaV1;
         const databaseName = options.databaseName || schema.databaseName;
         super(databaseName, {
           indexedDB: options.indexedDB || root.indexedDB,
@@ -36,6 +36,9 @@
           lastBlockedAt: null,
           lastVersionChangeAt: null
         };
+        if (schema.structuralVersion > 1) {
+          this.version(namespace.SchemaV1.structuralVersion).stores(namespace.SchemaV1.stores);
+        }
         this.version(schema.structuralVersion).stores(schema.stores);
 
         this.on("blocked", (event) => {

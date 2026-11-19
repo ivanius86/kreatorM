@@ -71,6 +71,10 @@
       });
       const selection = await root.MentorIndexedDB.IndexedDbCoreRepositories
         .readSelection(database);
+      if (root.MentorJournalData?.createRepository) {
+        repositories.journal = root.MentorJournalData.createRepository(database);
+        selection.journal = "indexeddb";
+      }
       data.adapterSelection = selection;
 
       if (selection.settings === "indexeddb") {

@@ -2,11 +2,12 @@
   "use strict";
 
   const idb = root.MentorIndexedDB = root.MentorIndexedDB || {};
+  const schema = idb.CurrentSchema || idb.SchemaV1;
   const RESET_TOKEN = "RESET_INDEXEDDB";
   const IMPORT_TOKEN = "IMPORT_INDEXEDDB_BACKUP";
   const RECOVERY_RETRY_TOKEN = "RETRY_INDEXEDDB_RECOVERY";
   const CANONICAL_STORES = Object.freeze(
-    (idb.SchemaV1?.storeNames || []).filter((name) =>
+    (schema?.storeNames || []).filter((name) =>
       !["meta", "legacyBackups"].includes(name)
     )
   );
@@ -69,12 +70,12 @@
     return {
       sourceMode: "indexeddb",
       database: {
-        name: idb.SchemaV1.databaseName,
-        structuralVersion: idb.SchemaV1.structuralVersion,
-        dataVersion: idb.SchemaV1.dataVersion
+        name: schema.databaseName,
+        structuralVersion: schema.structuralVersion,
+        dataVersion: schema.dataVersion
       },
       generatedAt: new Date().toISOString(),
-      stores: Object.fromEntries(idb.SchemaV1.storeNames.map((name) => [
+      stores: Object.fromEntries(schema.storeNames.map((name) => [
         name,
         {
           count: stores[name].length,
@@ -144,6 +145,7 @@
 
   async function exportBackup(options = {}) {
     const db = await readyDatabase({ allowRecovery: true });
+    const journal = await root.MentorJournalBookPrototype?.prepareBackup?.({ allowDrafts: options.allowJournalDrafts === true });
     const artifact = await idb.IndexedDbBackupService.createCompleteBackup(
       db,
       {
@@ -151,6 +153,7 @@
         allowRecoveryRequired: options.allowRecoveryRequired !== false
       }
     );
+    if (journal) artifact.journal = journal;
     if (
       !root.MentorData?.storageSelectionError &&
       !idb.CrossTabCoordinationService.getState().reloadRequired
@@ -172,6 +175,7 @@
         `Import requires confirmationToken "${IMPORT_TOKEN}".`
       );
     }
+    await root.MentorJournalBookPrototype?.prepareBackup?.({ allowDrafts: true });
     const result = await idb.IndexedDbRestoreService.restore(
       await readyDatabase({ allowRecovery: true }),
       zipValue,
@@ -268,6 +272,7 @@
           cache: [],
           goals: [],
           calendarEvents: [],
+          ...(schema.storeNames.includes("journals") ? { journals: [], journalDocuments: [] } : {}),
           media: [],
           nutritionFoodData: emptyNutrition.nutritionFoodData,
           nutritionInventoryData: emptyNutrition.nutritionInventoryData,

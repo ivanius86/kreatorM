@@ -17,7 +17,9 @@
   <link rel="stylesheet" href="research-organizer.css?v=20261016-custom-focus-01" />
   <link rel="stylesheet" href="research-sticker-designer.css?v=20261021-header-colors-10" />
   <link rel="stylesheet" href="mentor-chat.css?v=20261030-history-controls-01" />
-  <link rel="stylesheet" href="js/journal/prototype/book-prototype.css?v=20261113-book-07" />
+  <link rel="stylesheet" href="js/journal/prototype/book-prototype.css?v=20261119-journal-centered-book-01" />
+  <link rel="stylesheet" href="js/journal/prototype/editor-shell.css?v=20261119-journal-centered-book-01" />
+  <link rel="stylesheet" href="js/journal/prototype/rich-editor.css?v=20261119-journal-photo-visible-size-01" />
   <script>
     try {
       document.documentElement.dataset.sidebarState = localStorage.getItem("mentor.sidebar.state") === "collapsed" ? "collapsed" : "expanded";
@@ -1189,31 +1191,7 @@
       </section>
 
       <section id="journalView" class="view-panel app-page hidden">
-        <div class="page-heading">
-          <p>DNEVNIK</p>
-          <h1>Dnevna refleksija</h1>
-          <span>Tiha stranica za misli, energiju i fokus.</span>
-        </div>
         <div id="journalBookPrototype" data-panel="journal-book-prototype"></div>
-        <details class="journal-book-legacy">
-          <summary id="journalBookLegacyLabel"></summary>
-        <div class="journal-layout">
-          <article class="mentor-card journal-editor">
-            <textarea id="journalEntry" name="journalEntry" class="text-input mentor-textarea" rows="8" placeholder="Šta danas primećuješ kod sebe?"></textarea>
-            <div class="journal-inputs">
-              <label><span>Raspoloženje</span><input id="journalMood" name="journalMood" class="text-input" type="text" value="Mirno" /></label>
-              <label><span>Energija</span><input id="journalEnergy" name="journalEnergy" class="text-input" type="text" value="7/10" /></label>
-              <label><span>Fokus</span><input id="journalFocus" name="journalFocus" class="text-input" type="text" value="Dubok rad" /></label>
-            </div>
-          </article>
-          <aside class="mentor-card notes-list">
-            <small>Prethodne beleške</small>
-            <p><strong>Ponedeljak</strong> Dobar tempo, malo više pauza.</p>
-            <p><strong>Nedelja</strong> Jasniji fokus za narednu sedmicu.</p>
-            <p><strong>Subota</strong> Završena jedna važna mala stvar.</p>
-          </aside>
-        </div>
-        </details>
       </section>
 
       <section id="nutritionView" class="view-panel app-page hidden"></section>
@@ -1363,6 +1341,12 @@
   <script src="js/data/normalization/legacy-domain-normalizer.service.js"></script>
   <script src="js/data/migration/migration-status.constants.js"></script>
   <script src="js/data/database/schema-v1.js"></script>
+  <script src="js/data/database/schema-v2.js"></script>
+  <script src="js/journal/data/journal-placement.js?v=20261119-journal-photo-visible-size-01"></script>
+  <script src="js/journal/data/journal-attachment-policy.js?v=20261119-journal-phase12-01"></script>
+  <script src="js/journal/data/journal-media-policy.js?v=20261119-journal-phase12-01"></script>
+  <script src="js/journal/data/journal-av-policy.js?v=20261119-journal-phase12-01"></script>
+  <script src="js/journal/data/journal.model.js?v=20261119-journal-photo-visible-size-01"></script>
   <script src="js/data/database/kreatorm.database.js"></script>
   <script src="js/data/database/transaction.helper.js"></script>
   <script src="js/data/adapters/dexie.adapter.js"></script>
@@ -1373,8 +1357,8 @@
   <script src="js/data/migration/migration-verification.service.js"></script>
   <script src="js/data/recovery/indexeddb-recovery.service.js"></script>
   <script src="js/data/migration/legacy-to-indexeddb.service.js"></script>
-  <script src="js/data/backup/indexeddb-backup.service.js"></script>
-  <script src="js/data/recovery/indexeddb-restore.service.js"></script>
+  <script src="js/data/backup/indexeddb-backup.service.js?v=20261119-journal-phase12-01"></script>
+  <script src="js/data/recovery/indexeddb-restore.service.js?v=20261119-journal-phase12-01"></script>
   <script src="js/data/state/repository-state.constants.js"></script>
   <script src="js/data/errors/data-error.js"></script>
   <script src="js/data/state/data-event-bus.js"></script>
@@ -1397,8 +1381,10 @@
   <script src="js/data/repositories/nutrition-inventory-data.repository.js?v=20261110-nutrition-phase1-01"></script>
   <script src="js/data/repositories/media.repository.js"></script>
   <script src="js/data/repositories/indexeddb-core.repositories.js"></script>
+  <script src="js/data/repositories/journal.repository.js?v=20261119-journal-phase12-01"></script>
+  <script src="js/journal/data/journal-drafts.js?v=20261119-journal-phase12-01"></script>
   <script src="js/data/index.js"></script>
-  <script src="js/data/admin/indexeddb-admin.facade.js"></script>
+  <script src="js/data/admin/indexeddb-admin.facade.js?v=20261119-journal-phase12-01"></script>
   <script src="js/data/bootstrap/feature-hydration.js"></script>
   <script src="js/data/compatibility/mentor-storage.facade.js"></script>
   <script src="js/data/bootstrap/data-bootstrap.js"></script>
@@ -1414,8 +1400,8 @@
   <script src="js/i18n/mentor-actions.js?v=20261030-catalog-recipes-02"></script>
   <script src="js/i18n/mentor-foods.js?v=20261030-usda-first-01"></script>
   <script src="js/i18n/provider.js"></script>
-  <script src="lazyLoader.js?v=20261113-book-07"></script>
-  <script src="script.js?v=20261113-book-01"></script>
+  <script src="lazyLoader.js?v=20261119-journal-centered-book-01"></script>
+  <script src="script.js?v=20261118-journal-fit-01"></script>
   <script src="js/mentor/mentor-protocol.js?v=20261030-catalog-recipes-02"></script>
   <script src="js/mentor/mentor-conversations.repository.js?v=20261030-catalog-recipes-02"></script>
   <script src="js/mentor/mentor-goal-proposals.js?v=20261023-01"></script>
