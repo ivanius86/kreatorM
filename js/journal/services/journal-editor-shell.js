@@ -240,6 +240,16 @@
       this.workspace.style.setProperty("--journal-center-offset", `${centerOffset}px`);
       const margin = Math.max(0, (width - bookWidth) / 2);
       const leftMargin = margin, rightMargin = margin;
+      const safeLeft = root.innerWidth > 760 && sidebar?.width > 0 ? sidebar.right + 8 : 8;
+      const leftSpace = Math.max(0, this.workspace.getBoundingClientRect().left + leftMargin - safeLeft);
+      // Center the pen on the cover's left edge while keeping both clear of navigation.
+      const penWidth = Math.max(root.innerWidth <= 680 ? 24 : 28, bookWidth * (850 / 1280) * .5 * (190 / 1414));
+      const penCoverWidth = bookWidth * (850 / 1280) * .74 * (655 / 1659);
+      // Reveal the full panel up to the book's left edge, leaving 8px tucked behind it.
+      const penCoverLeft = Math.max(bookWidth * .05 + 8 - penCoverWidth, penWidth / 2 - leftSpace);
+      this.stage.style.setProperty("--journal-pen-half-width", `${penWidth / 2}px`);
+      this.stage.style.setProperty("--journal-pen-open-left", `${penCoverLeft - penWidth / 2}px`);
+      this.stage.style.setProperty("--journal-pen-cover-left", `${penCoverLeft}px`);
       const center = leftMargin + bookWidth / 2;
       const navigationLeft = Math.max(0, leftMargin + bookWidth + 8 - 50);
       const navigationSpace = Math.max(0, width - navigationLeft);
@@ -569,11 +579,27 @@
       if (!this.wide) this.navigationOpen = false;
       this.trigger = null;
       this.render();
-      if (restoreFocus && this.browsing && trigger && !trigger.disabled) trigger.focus({ preventScroll: true });
+      if (restoreFocus && this.browsing && trigger && !trigger.disabled) {
+        if (trigger.matches('button[data-journal-action="cover-tool"]')) trigger.dataset.feedbackDismissed = "true";
+        trigger.focus({ preventScroll: true });
+      }
     }
     reveal() {
       const panel = this.popover ? this.context : this.navigation;
       (this.popover ? this.closeButton : this.navigation.querySelector('[aria-current="page"]')).focus({ preventScroll: true });
+    }
+    openTool(tool, trigger) {
+      if (!this.active || (tool !== "choose" && !tools.some(([id]) => id === tool))) return false;
+      if (tool === "image") return this.openImagePicker();
+      if (["image", "audio", "video", "drawing", "attachment"].includes(this.popover) && tool !== this.popover) { this.cancelUpload(); this.clearInsertionContext(); if (!this.captureInsertionContext()) return false; }
+      if (tool !== this.popover && (!this.popover || this.popover === "element") && !this.captureInsertionContext()) return false;
+      this.popover = this.popover === tool ? null : tool;
+      if (!this.popover) { this.cancelUpload(); this.clearInsertionContext(); }
+      if (!this.wide) this.navigationOpen = false;
+      this.trigger = trigger;
+      this.render();
+      if (this.popover) this.reveal();
+      return true;
     }
     handleClick(event) {
       if (!this.browsing || root.MentorUIEvents.isTextEditingEvent(event)) return;
@@ -588,7 +614,7 @@
       if (!action) return;
       if (!this.active && !["previous", "next", "spread", "page-left", "page-right", "navigation", "retry-position"].includes(action)) return;
       const origin = this.chooser.contains(button) ? this.trigger : button;
-      if (button.dataset.shellTool === "image") { this.openImagePicker(); return; }
+      if (button.dataset.shellTool === "image") { this.openTool("image", origin); return; }
       if (action === "previous" || action === "next") { this.turnPage(action === "next" ? 1 : -1); return; }
       if (action === "spread") { this.goSpread(Number(button.dataset.spreadIndex)); return; }
       if (action === "retry-position") { this.retryPosition(); return; }
@@ -643,18 +669,15 @@
         this.navigationOpen = !this.navigationOpen;
       } else {
         const tool = action === "choose" ? "choose" : button.dataset.shellTool;
-        if (tool !== "choose" && !tools.some(([id]) => id === tool)) return;
-        if (["image", "audio", "video", "drawing", "attachment"].includes(this.popover) && tool !== this.popover) { this.cancelUpload(); this.clearInsertionContext(); if (!this.captureInsertionContext()) return; }
-        if (tool !== this.popover && (!this.popover || this.popover === "element") && !this.captureInsertionContext()) return;
-        this.popover = this.popover === tool ? null : tool;
-        if (!this.popover) { this.cancelUpload(); this.clearInsertionContext(); }
-        if (!this.wide) this.navigationOpen = false;
+        this.openTool(tool, origin); return;
       }
       this.trigger = origin;
       this.render();
       if (this.popover || (!this.wide && this.navigationOpen)) this.reveal();
     }
     handleOutside(event) {
+      const coverControl = event.target.closest?.('button[data-journal-action="cover-tool"], button[data-journal-action="pen-cover"]');
+      if (coverControl && this.host.contains(coverControl)) return;
       const placementControl = event.target.closest?.("button[data-journal-placement-handle], button[data-journal-placement-select], button[data-journal-photo-action]");
       if (placementControl && this.host.contains(placementControl)) return;
       if (event.target.closest?.('[data-journal-element="image"]') && this.host.contains(event.target)) return;

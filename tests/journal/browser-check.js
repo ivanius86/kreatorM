@@ -144,6 +144,7 @@ async function main() {
   }
   assert.ok(downloaded?.includes("Danas pišem.") && downloaded.includes("Čćžšđ"));
   await action("toggle");
+  await wait("MentorJournalBookPrototype.getSnapshot().state === 'closed'");
   assert.equal((await state()).state, "closed");
   assert.equal((await state()).animating, false);
   await action("open"); await wait("MentorJournalBookPrototype.getSnapshot().state === 'open'");
@@ -156,7 +157,7 @@ async function main() {
     assert.equal(await evaluate("(() => {const r=document.querySelector('.journal-book-stage').getBoundingClientRect();return Math.abs(r.width/r.height-1280/850)<.01})()"), true);
   }
   await screenshot("journal-rich-mobile.png");
-  await cdp("Network.setBlockedURLs", { urls: ["*assets/journal/book-prototype/knjigice/half-open.png"] });
+  await cdp("Network.setBlockedURLs", { urls: ["*assets/journal/book-prototype/knjigice/closed.png"] });
   await evaluate("window.__journalBeforeReload = true");
   await cdp("Page.reload", { ignoreCache: true });
   await wait("!window.__journalBeforeReload && document.readyState === 'complete' && Boolean(window.MentorAppReadyPromise)");
@@ -169,7 +170,7 @@ async function main() {
   await cdp("Network.setBlockedURLs", { urls: [] }); await action("retry"); await ready();
   assert.deepEqual(errors, []);
   assert.equal(requests.filter((request) => request.method === "POST" && request.url.includes("/api/mentor/")).length, 0);
-  console.log("PASS: Journal rich writing/formatting/history/confirmed save/reload/instant close/SR+EN/derived pages/responsive/fallback/no provider requests.");
+  console.log("PASS: Journal rich writing/formatting/history/confirmed save/reload/soft close/SR+EN/derived pages/responsive/fallback/no provider requests.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(async () => {

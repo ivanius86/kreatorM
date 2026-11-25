@@ -39,7 +39,7 @@ test("legacy content opens read-only without a conversion write and uses one sta
   ui.action("done-editing");
   await ui.until(() => ui.api.getSnapshot().mode === "reading");
   assert.equal(ui.q(".journal-rich-content"), node);
-  assert.equal(ui.window.document.activeElement, ui.q('[data-journal-action="edit"]'));
+  assert.equal(ui.window.document.activeElement, ui.q('[data-journal-action="pen-cover"]'));
   assert.equal((await ui.stored()).document.schemaVersion, 1);
   ui.action("toggle");
   assert.equal(ui.api.getSnapshot().state, "closed");

@@ -135,6 +135,9 @@ test("book center follows the measured sidebar edge and viewport through resize 
     for (let count = 0; count < 3; count++) refresh();
     assert.equal(workspace.getBoundingClientRect().left + width / 2, (14 + sidebarWidth + viewport) / 2);
     assert.equal(parseFloat(ui.q('[data-panel="journal-editor-shell"]').style.getPropertyValue("--journal-book-center")), width / 2);
+    const stageLeft = workspace.getBoundingClientRect().left + (width - 800) / 2;
+    assert.ok(stageLeft + parseFloat(stage.style.getPropertyValue("--journal-pen-open-left")) >= sidebar.getBoundingClientRect().right + 8, "expanded pen must clear the sidebar");
+    assert.ok(stageLeft + parseFloat(stage.style.getPropertyValue("--journal-pen-cover-left")) >= sidebar.getBoundingClientRect().right + 8, "emerging cover must clear the sidebar");
   };
   check(); ui.action("open"); check(); ui.action("edit"); check();
   sidebarWidth = 70; width = 1780; left = 110; check();

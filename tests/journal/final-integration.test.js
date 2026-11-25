@@ -116,8 +116,11 @@ test("final local manifest contains all Journal runtime/assets and matching SR/E
   for (const dependency of ["journal-placement.js", "journal-media-policy.js", "journal-av-policy.js", "journal-attachment-policy.js"]) assert.ok(html.indexOf(dependency) < html.indexOf("journal.model.js"));
   assert.ok(html.indexOf("journal-drafts.js") < html.indexOf('src="lazyLoader.js'));
   for (const file of [
-    ...["closed.png", "half-open.png", "open-leather-gold.png"].map((name) => `assets/journal/book-prototype/knjigice/${name}`),
-    "assets/journal/frames/vintage-torn-tape.png"
+    ...["closed.png", "open-leather-gold.png"].map((name) => `assets/journal/book-prototype/knjigice/${name}`),
+    "assets/journal/frames/vintage-torn-tape.png",
+    "assets/journal/accessories/golden-lotus-fountain-pen.png",
+    "assets/journal/accessories/extended-leather-cover-panel.png",
+    "assets/journal/accessories/golden-vintage-icon-collection.png"
   ]) {
     const bytes = fs.readFileSync(path.join(ROOT, file));
     assert.deepEqual([...bytes.subarray(0, 8)], [137,80,78,71,13,10,26,10]); assert.ok(bytes.readUInt32BE(16) > 0 && bytes.readUInt32BE(20) > 0);

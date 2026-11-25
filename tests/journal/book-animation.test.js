@@ -48,7 +48,7 @@ test("opens over 1000 ms and closes in reverse without multiple RAF loops", () =
   assert.equal(frames.at(-1).index, 0);
 });
 
-test("three-image book keeps the middle image brief in both directions", () => {
+test("optional thresholds control discrete frame selection in both directions", () => {
   const { animation, step } = setup({ frameCount: 3, duration: 240, frameThresholds: [0.42, 0.58] });
   animation.open();
   step(100);
@@ -68,6 +68,18 @@ test("three-image book keeps the middle image brief in both directions", () => {
   assert.equal(animation.getSnapshot().frameIndex, 0);
   step(480);
   assert.equal(animation.getSnapshot().state, "closed");
+});
+
+test("two-image continuous painting advances within an endpoint and reverses without extra state updates", () => {
+  const { animation, step, frames, states, queue } = setup({ frameCount: 2, duration: 420, continuous: true });
+  animation.open(); step(42); step(84);
+  assert.deepEqual(frames.map((frame) => frame.index), [0, 0, 0]);
+  assert.deepEqual(frames.map((frame) => frame.progress), [0, .1, .2]);
+  assert.deepEqual(states.map((state) => state.state), ["closed", "opening"]);
+  animation.close(); assert.equal(animation.getSnapshot().progress, .2);
+  assert.equal(queue.size, 1); step(126); step(168);
+  assert.equal(animation.getSnapshot().state, "closed");
+  assert.equal(frames.at(-1).progress, 0); assert.equal(queue.size, 0);
 });
 
 test("reversing advances to current time and resumes from the same position", () => {

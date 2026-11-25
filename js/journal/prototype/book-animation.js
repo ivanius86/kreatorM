@@ -12,6 +12,7 @@
     constructor(options = {}) {
       this.frameCount = options.frameCount ?? 24;
       this.duration = options.duration ?? 1000;
+      this.continuous = Boolean(options.continuous);
       if (!Number.isInteger(this.frameCount) || this.frameCount < 2 || !Number.isFinite(this.duration) || this.duration <= 0) {
         throw new TypeError("Book animation requires at least two frames and a positive duration.");
       }
@@ -56,7 +57,7 @@
       const index = this.frameThresholds
         ? this.frameThresholds.filter((threshold) => this.progress >= threshold).length
         : Math.round(this.progress * (this.frameCount - 1));
-      if (!force && index === this.frameIndex) return;
+      if (!force && !this.continuous && index === this.frameIndex) return;
       this.frameIndex = index;
       this.onFrame(index, this.progress);
     }
