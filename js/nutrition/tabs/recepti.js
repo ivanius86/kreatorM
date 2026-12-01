@@ -226,7 +226,8 @@
       ${recipe.videoUrl ? `<a class="nutrition-btn nutrition-recipe-video-link" href="${C.esc(recipe.videoUrl)}" target="_blank" rel="noopener noreferrer">${C.esc(t("openVideo", "Open video"))}</a>` : ""}
       <div class="nutrition-recipe-detail-actions">
         <button class="nutrition-btn" type="button" data-action="recipe-edit" data-id="${C.esc(recipe.id)}">${C.esc(t("openRecipe", "Open recipe"))}</button>
-        <button class="nutrition-btn nutrition-btn-primary" type="button" data-action="recipe-plan" data-id="${C.esc(recipe.id)}">${C.esc(t("planRecipe", "Plan meal"))}</button>
+        ${recipe.archivedAt ? `<button class="nutrition-btn" type="button" data-action="recipe-restore" data-id="${C.esc(recipe.id)}">${C.esc(t("restoreRecipe", "Restore recipe"))}</button>` : `<button class="nutrition-btn nutrition-btn-primary" type="button" data-action="recipe-plan" data-id="${C.esc(recipe.id)}">${C.esc(t("planRecipe", "Plan meal"))}</button><button class="nutrition-btn nutrition-btn-danger" type="button" data-action="recipe-archive" data-id="${C.esc(recipe.id)}">${C.esc(t("archiveRecipe", "Archive recipe"))}</button>`}
+        <button class="nutrition-btn nutrition-btn-danger" type="button" data-action="recipe-delete" data-id="${C.esc(recipe.id)}">${C.esc(t("deleteRecipe", "Delete recipe"))}</button>
       </div>
     </div>`;
   }
@@ -250,11 +251,13 @@
 
   function recipeViewModel(state, options = {}) {
     const syncSelection = options.syncSelection !== false;
-    const all = window.MentorPlanningRepository.getRecipes();
+    const archived = Boolean(state.recipeArchiveOpen);
+    const all = window.MentorPlanningRepository.getRecipes().filter((recipe) => Boolean(recipe.archivedAt) === archived);
     const entries = window.MentorPlanningRepository.getMealPlanEntries();
     const filters = recipeFilters(state);
     const list = applyFilters(all, filters, state);
     let selected = window.MentorPlanningRepository.getRecipeById(state.selectedRecipe);
+    if (selected && Boolean(selected.archivedAt) !== archived) selected = null;
     if (syncSelection) {
       if (!list.length) selected = null;
       else if ((!selected || !list.some((recipe) => recipe.id === selected.id)) && list[0]) {
@@ -262,16 +265,17 @@
         state.selectedRecipe = selected.id;
       }
     }
-    return { all, entries, list, selected };
+    return { all, entries, list, selected, archived };
   }
 
   function recipeResultsPanel(model) {
     const { all, list, selected } = model;
-    const emptyCards = !all.length
+    const emptyCards = !all.length && model.archived ? `<div class="nutrition-table-empty">${C.esc(t("noArchivedRecipes", "No archived recipes."))}</div>` : !all.length
       ? `<div class="nutrition-table-empty"><div><strong>${C.esc(t("noRecipes", "No saved recipes yet."))}</strong><button class="nutrition-btn nutrition-btn-primary" type="button" data-action="recipe-add">${C.esc(t("addRecipe", "Add recipe"))}</button></div></div>`
       : `<div class="nutrition-table-empty"><div><strong>${C.esc(t("noMatchingRecipes", "No recipes match these filters."))}</strong><button class="nutrition-btn" type="button" data-action="recipe-filter-reset">${C.esc(t("clearFilters", "Clear filters"))}</button></div></div>`;
     const cards = list.length ? `<div class="nutrition-recipe-list">${list.map((recipe) => recipeCard(recipe, selected)).join("")}</div>` : emptyCards;
-    return C.panel(C.t("sections.recipeList", "Recipe list"), cards, "nutrition-recipe-list-panel");
+    const toggle = `<button class="nutrition-btn" type="button" data-action="recipe-archive-view" aria-pressed="${model.archived}">${C.esc(t(model.archived ? "activeRecipes" : "archivedRecipes", model.archived ? "Active recipes" : "Archived recipes"))}</button>`;
+    return `<section class="nutrition-panel nutrition-recipe-list-panel" data-panel="recipe-list"><div class="nutrition-panel-head"><h2>${C.esc(C.t("sections.recipeList", "Recipe list"))}</h2>${toggle}</div>${cards}</section>`;
   }
 
   function recipeResults(state) {
@@ -288,7 +292,8 @@
 
   function recipes(state) {
     const model = recipeViewModel(state);
-    return `${window.MentorRecipeFiltersView.render(state)}
+    const error = state.notice?.type === "error" ? `<div class="nutrition-notice nutrition-notice-error" role="alert">${C.esc(state.notice.text)}</div>` : "";
+    return `${window.MentorRecipeFiltersView.render(state)}${error}
     <div class="nutrition-recipe-layout">
       <div class="nutrition-recipe-main" data-recipe-results>
         ${recipeResultsPanel(model)}

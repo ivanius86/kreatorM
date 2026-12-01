@@ -12629,28 +12629,29 @@ var MentorJournalRichText = (() => {
           const moved = move({ ...next, x: 0, y: 0 }, x, y, options);
           return options.allowOverflow ? moved : fitRotated(moved, rotation, pageWidth, pageHeight);
         }
-        function photoEnvelope(rect, rotation, pageWidth, pageHeight) {
+        function photoEnvelope(rect, rotation, pageWidth, pageHeight, frame) {
           validateRect(rect, { allowOverflow: true });
           requireValue([rotation, pageWidth, pageHeight].every(Number.isFinite) && Math.abs(rotation) <= 180 && pageWidth > 0 && pageHeight > 0, "Photo page geometry is invalid.");
           const angle = rotation * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
           const width = rect.width * pageWidth, height = rect.height * pageHeight;
-          const dx = (PHOTO_WINDOW.x + PHOTO_WINDOW.width / 2 - 0.5) * width;
-          const dy = (PHOTO_WINDOW.y + PHOTO_WINDOW.height / 2 - 0.5) * height;
-          const frameDx = (PHOTO_FRAME.x + PHOTO_FRAME.width / 2 - 0.5) * width;
-          const frameDy = (PHOTO_FRAME.y + PHOTO_FRAME.height / 2 - 0.5) * height;
+          const aperture = frame?.window || PHOTO_WINDOW, bounds = frame?.bounds || PHOTO_FRAME;
+          const dx = (aperture.x + aperture.width / 2 - 0.5) * width;
+          const dy = (aperture.y + aperture.height / 2 - 0.5) * height;
+          const frameDx = (bounds.x + bounds.width / 2 - 0.5) * width;
+          const frameDy = (bounds.y + bounds.height / 2 - 0.5) * height;
           return {
-            frameX: (Math.abs(c) * PHOTO_FRAME.width * width + Math.abs(s) * PHOTO_FRAME.height * height) / 2,
-            frameY: (Math.abs(s) * PHOTO_FRAME.width * width + Math.abs(c) * PHOTO_FRAME.height * height) / 2,
+            frameX: (Math.abs(c) * bounds.width * width + Math.abs(s) * bounds.height * height) / 2,
+            frameY: (Math.abs(s) * bounds.width * width + Math.abs(c) * bounds.height * height) / 2,
             frameOffsetX: c * frameDx - s * frameDy,
             frameOffsetY: s * frameDx + c * frameDy,
-            photoX: (Math.abs(c) * PHOTO_WINDOW.width * width + Math.abs(s) * PHOTO_WINDOW.height * height) / 2,
-            photoY: (Math.abs(s) * PHOTO_WINDOW.width * width + Math.abs(c) * PHOTO_WINDOW.height * height) / 2,
+            photoX: (Math.abs(c) * aperture.width * width + Math.abs(s) * aperture.height * height) / 2,
+            photoY: (Math.abs(s) * aperture.width * width + Math.abs(c) * aperture.height * height) / 2,
             offsetX: c * dx - s * dy,
             offsetY: s * dx + c * dy
           };
         }
-        function fitPhoto(rect, rotation, pageWidth, pageHeight) {
-          const box = photoEnvelope(rect, rotation, pageWidth, pageHeight), bleed = 20, epsilon = 1e-8;
+        function fitPhoto(rect, rotation, pageWidth, pageHeight, frame) {
+          const box = photoEnvelope(rect, rotation, pageWidth, pageHeight, frame), bleed = 20, epsilon = 1e-8;
           const bounds = (scale2) => ({
             minX: Math.max((box.photoX - box.offsetX) * scale2, (box.frameX - box.frameOffsetX) * scale2 - bleed),
             maxX: Math.min(pageWidth - (box.photoX + box.offsetX) * scale2, pageWidth + bleed - (box.frameX + box.frameOffsetX) * scale2),
@@ -12685,17 +12686,61 @@ var MentorJournalRichText = (() => {
     }
   });
 
+  // js/journal/data/journal-photo-frames.js
+  var require_journal_photo_frames = __commonJS({
+    "js/journal/data/journal-photo-frames.js"(exports, module) {
+      (function(root, factory) {
+        "use strict";
+        const api = factory();
+        if (typeof module === "object" && module.exports) module.exports = api;
+        (root.MentorJournalData = root.MentorJournalData || {}).PhotoFrames = api;
+      })(typeof window !== "undefined" ? window : globalThis, function() {
+        "use strict";
+        const legacy = {
+          key: "vintage-tape",
+          src: "assets/journal/frames/vintage-torn-tape.png",
+          aspect: 3 / 2,
+          window: { x: 0.145, y: 0.135, width: 0.7, height: 0.685 }
+        };
+        const apertures = [
+          [140, 175, 1310, 930],
+          [136, 180, 1310, 987],
+          [158, 153, 1280, 925],
+          [184, 157, 1263, 926],
+          [143, 206, 1305, 911],
+          [138, 142, 1305, 938],
+          [162, 176, 1288, 921],
+          [132, 142, 1315, 920],
+          [183, 165, 1263, 872]
+        ];
+        const entries = [legacy, ...apertures.map(([left, top, right, bottom], index) => ({
+          key: `frame-${index + 1}`,
+          src: `assets/journal/frames/catalog/frame-${index + 1}.png`,
+          aspect: 4 / 3,
+          bounds: Object.freeze({ x: 0, y: 0, width: 1, height: 1 }),
+          window: { x: (left - 3) / 1448, y: (top - 3) / 1086, width: (right - left + 6) / 1448, height: (bottom - top + 6) / 1086 }
+        }))].map((entry) => Object.freeze({ ...entry, window: Object.freeze(entry.window) }));
+        const byKey = new Map(entries.map((entry) => [entry.key, entry]));
+        return Object.freeze({ entries: Object.freeze(entries), has: (key) => byKey.has(key), get: (key) => byKey.get(key) || byKey.get("vintage-tape") });
+      });
+    }
+  });
+
   // js/journal/data/journal-media-policy.js
   var require_journal_media_policy = __commonJS({
     "js/journal/data/journal-media-policy.js"(exports, module) {
       (function(root, factory) {
         "use strict";
         const common = typeof module === "object" && module.exports;
-        const policy = factory(root, common ? require_journal_placement() : root.MentorJournalData?.Placement);
+        const policy = factory(
+          root,
+          common ? require_journal_placement() : root.MentorJournalData?.Placement,
+          common ? require_journal_photo_frames() : root.MentorJournalData?.PhotoFrames
+        );
         if (typeof module === "object" && module.exports) module.exports = policy;
         const namespace = root.MentorJournalData = root.MentorJournalData || {};
         namespace.MediaPolicy = policy;
-      })(typeof window !== "undefined" ? window : globalThis, function(root, placement) {
+      })(typeof window !== "undefined" ? window : globalThis, function(root, placement, frames) {
         "use strict";
         const SYMBOLS = Object.freeze({ star: "✦", heart: "♡", leaf: "❧", sun: "☀", moon: "☾", flower: "❀" });
         const LIMITS = Object.freeze({ maxFileBytes: 10 * 1024 * 1024, maxBatchFiles: 8, maxBatchBytes: 40 * 1024 * 1024, maxPixels: 24e6, maxSide: 12e3, maxCaptionLength: 200 });
@@ -12716,7 +12761,8 @@ var MentorJournalRichText = (() => {
           return caption;
         }
         function validateImageAttributes(attrs, options = {}) {
-          requireValue(attrs && typeof attrs === "object" && !Array.isArray(attrs) && Object.keys(attrs).every((key) => ["id", "mediaId", "caption", "intrinsicWidth", "intrinsicHeight", "placement"].includes(key)), "Image attributes contain unsupported properties.");
+          requireValue(attrs && typeof attrs === "object" && !Array.isArray(attrs) && Object.keys(attrs).every((key) => ["id", "mediaId", "caption", "intrinsicWidth", "intrinsicHeight", "placement", "frameKey"].includes(key)), "Image attributes contain unsupported properties.");
+          requireValue(attrs.frameKey == null || frames?.has(attrs.frameKey), "Image frame is invalid.");
           requireValue(options.requireId === false && attrs.id == null || isId(attrs.id), "Image node identity is invalid.");
           requireValue(isId(attrs.mediaId), "Image media reference is invalid.");
           validateCaption(attrs.caption);
@@ -12905,7 +12951,7 @@ var MentorJournalRichText = (() => {
           list_item: { attrs: identity, content: "paragraph block*", defining: true, parseDOM: [{ tag: "li", getAttrs: blockAttrs }], toDOM: (node) => ["li", domAttrs(node), 0] },
           page_break: { attrs: identity, group: "block", atom: true, selectable: true, parseDOM: [{ tag: "div[data-journal-page-break]", getAttrs: blockAttrs }], toDOM: (node) => ["div", { ...domAttrs(node), class: "journal-page-break", "data-journal-page-break": "", contenteditable: "false", "aria-hidden": "true" }] },
           separator: { attrs: identity, group: "block", atom: true, selectable: true, draggable: false, parseDOM: [{ tag: "hr[data-journal-element=separator]", getAttrs: blockAttrs }], toDOM: (node) => ["hr", { ...domAttrs(node), "data-journal-element": "separator", contenteditable: "false" }] },
-          journal_image: { attrs: { ...positionableIdentity, mediaId: {}, caption: { default: "" }, intrinsicWidth: {}, intrinsicHeight: {} }, group: "block", atom: true, selectable: true, draggable: false, toDOM: (node) => ["figure", { ...domAttrs(node), "data-journal-element": "image", contenteditable: "false" }, ["figcaption", node.attrs.caption]] },
+          journal_image: { attrs: { ...positionableIdentity, mediaId: {}, caption: { default: "" }, intrinsicWidth: {}, intrinsicHeight: {}, frameKey: { default: null } }, group: "block", atom: true, selectable: true, draggable: false, toDOM: (node) => ["figure", { ...domAttrs(node), "data-journal-element": "image", contenteditable: "false" }, ["figcaption", node.attrs.caption]] },
           journal_attachment: { attrs: { ...identity, mediaId: {}, filename: {}, byteSize: {}, mimeType: {} }, group: "block", atom: true, selectable: true, draggable: false, toDOM: (node) => ["div", { ...domAttrs(node), "data-journal-element": "attachment", contenteditable: "false" }, node.attrs.filename] },
           journal_audio: { attrs: { ...positionableIdentity, mediaId: {}, caption: { default: "" }, duration: {}, durationEstimated: { default: false } }, group: "block", atom: true, selectable: true, draggable: false, toDOM: (node) => ["figure", { ...domAttrs(node), "data-journal-element": "audio", contenteditable: "false" }, ["figcaption", node.attrs.caption]] },
           journal_video: { attrs: { ...positionableIdentity, mediaId: {}, caption: { default: "" }, duration: {}, durationEstimated: { default: false }, intrinsicWidth: {}, intrinsicHeight: {} }, group: "block", atom: true, selectable: true, draggable: false, toDOM: (node) => ["figure", { ...domAttrs(node), "data-journal-element": "video", contenteditable: "false" }, ["figcaption", node.attrs.caption]] },
@@ -14190,6 +14236,11 @@ var MentorJournalRichText = (() => {
           throw failure("JOURNAL_POSITIONED_OBJECTS_CHANGED");
         }
         const next = { ...source, flow: clone(json.content), positionedObjects };
+        const omitDefaultFrame = (nodes) => nodes.forEach((node) => {
+          if (node.type === "journal_image" && node.attrs.frameKey == null) delete node.attrs.frameKey;
+          if (node.content) omitDefaultFrame(node.content);
+        });
+        omitDefaultFrame(next.flow);
         model.validateDocument(next);
         model.assertLegacyCaptureUnchanged(source, next);
         return next;
@@ -14648,7 +14699,7 @@ var MentorJournalRichText = (() => {
       function replaceImage(options = {}) {
         let image;
         try {
-          if (!options.image || Object.keys(options.image).some((key) => !["mediaId", "intrinsicWidth", "intrinsicHeight"].includes(key))) return () => false;
+          if (!options.image || Object.keys(options.image).some((key) => !["mediaId", "intrinsicWidth", "intrinsicHeight", "frameKey"].includes(key))) return () => false;
           image = plain(options.image);
           MediaPolicy.validateImageAttributes({ ...image, id: null, caption: "" }, { requireId: false });
         } catch (_) {
@@ -14657,11 +14708,65 @@ var MentorJournalRichText = (() => {
         return (state, dispatch) => {
           const ref = selected(state, options);
           if (ref?.type !== "journal_image") return false;
-          if (dispatch) dispatch(closeHistory(state.tr.setNodeMarkup(state.selection.from, void 0, { ...state.selection.node.attrs, ...image })));
+          if (dispatch && Object.keys(image).some((key) => state.selection.node.attrs[key] !== image[key]))
+            dispatch(closeHistory(state.tr.setNodeMarkup(state.selection.from, void 0, { ...state.selection.node.attrs, ...image })));
           return true;
         };
       }
       module.exports = Object.freeze({ registry, insert, reference, resolve, selectedReference, duplicate, remove, updateCaption, setPlacement, resetPlacement, replaceImage });
+    }
+  });
+
+  // js/journal/richtext/page-selection.js
+  var require_page_selection = __commonJS({
+    "js/journal/richtext/page-selection.js"(exports, module) {
+      "use strict";
+      var { Selection, TextSelection } = require_dist4();
+      var { Slice } = require_dist2();
+      var PageSelection = class _PageSelection extends Selection {
+        constructor(doc, from, to, column) {
+          if (![from, to, column].every(Number.isSafeInteger) || from < 0 || to < from || to > doc.content.size || column < 0) throw new RangeError("Invalid page selection");
+          super(doc.resolve(from), doc.resolve(to));
+          this.column = column;
+        }
+        eq(other) {
+          return other instanceof _PageSelection && this.from === other.from && this.to === other.to && this.column === other.column;
+        }
+        map(doc, mapping) {
+          return this.getBookmark().map(mapping).resolve(doc);
+        }
+        replace(tr, content = Slice.empty) {
+          super.replace(tr, content);
+          if (content === Slice.empty) {
+            const marks = this.$from.marksAcross(this.$to);
+            if (marks) tr.ensureMarks(marks);
+          }
+        }
+        getBookmark() {
+          return new PageBookmark(this.from, this.to, this.column);
+        }
+        toJSON() {
+          return { type: "journal_page", from: this.from, to: this.to, column: this.column };
+        }
+        static fromJSON(doc, value) {
+          return new _PageSelection(doc, value.from, value.to, value.column);
+        }
+      };
+      var PageBookmark = class _PageBookmark {
+        constructor(from, to, column) {
+          Object.assign(this, { from, to, column });
+        }
+        map(mapping) {
+          return new _PageBookmark(mapping.map(this.from, 1), mapping.map(this.to, -1), this.column);
+        }
+        resolve(doc) {
+          const from = Math.max(0, Math.min(doc.content.size, this.from));
+          const to = Math.max(from, Math.min(doc.content.size, this.to));
+          return from === to ? TextSelection.near(doc.resolve(from)) : new PageSelection(doc, from, to, this.column);
+        }
+      };
+      Selection.jsonID("journal_page", PageSelection);
+      module.exports = { PageSelection };
     }
   });
 
@@ -14698,7 +14803,7 @@ var MentorJournalRichText = (() => {
         };
         return new Slice(clean(slice.content), slice.openStart, slice.openEnd);
       }
-      module.exports = { schema, fonts, alignments, Placement: require_journal_placement(), AttachmentPolicy: require_journal_attachment_policy(), MediaPolicy: require_journal_media_policy(), AVPolicy: require_journal_av_policy(), EditorView, EditorState, TextSelection, NodeSelection, DOMParser, DOMSerializer, Fragment, Slice, createState, applyTransaction, freshPastedSlice, closeHistory, commands, elements: require_elements(), ...codec, ...require_anchors() };
+      module.exports = { schema, fonts, alignments, Placement: require_journal_placement(), AttachmentPolicy: require_journal_attachment_policy(), MediaPolicy: require_journal_media_policy(), AVPolicy: require_journal_av_policy(), EditorView, EditorState, TextSelection, NodeSelection, DOMParser, DOMSerializer, Fragment, Slice, createState, applyTransaction, freshPastedSlice, closeHistory, commands, elements: require_elements(), ...codec, ...require_anchors(), ...require_page_selection() };
     }
   });
   return require_index();

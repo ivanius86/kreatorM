@@ -137,7 +137,8 @@
   }
 
   function foods(state) {
-    return `${state.notice ? `<div class="nutrition-notice nutrition-notice-${C.esc(state.notice.type || "success")}">${C.esc(state.notice.text)}</div>` : ""}${filters(state)}<div data-food-results>${foodResults(state)}</div>`;
+    const error = state.notice?.type === "error" ? `<div class="nutrition-notice nutrition-notice-error" role="alert">${C.esc(state.notice.text)}</div>` : "";
+    return `${filters(state)}${error}<div data-food-results>${foodResults(state)}</div>`;
   }
 
   window.MentorNutritionTabs = window.MentorNutritionTabs || {};

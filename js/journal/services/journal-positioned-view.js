@@ -24,6 +24,10 @@
       if (this.previewingFlow && free) { this.previewingFlow = false; this.dom.style.height = ""; }
       this.spacer.hidden = !(free && this.node.attrs.placement.reserveFlow);
       this.dom.dataset.reserveFlow = String(!this.spacer.hidden);
+      if (this.node.type.name === "journal_image") {
+        const frame = root.MentorJournalData.PhotoFrames.get(this.node.attrs.frameKey);
+        this.spacer.dataset.frameKey = frame.key; this.spacer.style.setProperty("--journal-frame-aspect", String(frame.aspect));
+      }
       this.dom.dataset.journalNode = this.node.attrs.id;
       this.dom.dataset.placement = free ? "free" : "flow";
       this.portal.dataset.journalFreeNode = this.node.attrs.id;
@@ -58,7 +62,7 @@
       if (!rect) return null;
       const rotation = this.node.attrs.placement?.rotation || 0;
       const allowOverflow = this.node.type.name === "journal_image" || this.node.attrs.placement?.allowOverflow === true;
-      if (this.node.type.name === "journal_image") rect = root.MentorJournalData.Placement.fitPhoto(rect, rotation, metrics.pageWidth, metrics.pageHeight);
+      if (this.node.type.name === "journal_image") rect = root.MentorJournalData.Placement.fitPhoto(rect, rotation, metrics.pageWidth, metrics.pageHeight, root.MentorJournalData.PhotoFrames.get(this.node.attrs.frameKey));
       else if (rotation && !allowOverflow) rect = root.MentorJournalData.Placement.fitRotated(rect, rotation, metrics.pageWidth, metrics.pageHeight);
       const box = root.MentorJournalData.Placement.project({ ...metrics, rect, allowOverflow });
       box.rotation = rotation;

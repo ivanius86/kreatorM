@@ -10,6 +10,10 @@ function files(ui, values) {
   Object.defineProperty(ui.q("#journalImageFiles"), "files", { configurable: true, value: values });
   ui.q("#journalImageFiles").dispatchEvent(new ui.window.Event("change", { bubbles: true }));
 }
+async function insertPreview(ui) {
+  const button = ui.q('[data-journal-shell-action="photo-insert"]');
+  await ui.until(() => !button.disabled); button.click();
+}
 function nodes(ui, type = "journal_image") { const result = []; ui.editor.state.doc.descendants((node, position) => { if (node.type.name === type) result.push({ node, position }); }); return result; }
 function select(ui, type = "journal_image", index = 0) {
   const { node, position } = nodes(ui, type)[index];
@@ -17,14 +21,15 @@ function select(ui, type = "journal_image", index = 0) {
 }
 const command = (ui, name) => ui.q(`[data-journal-rich-command="${name}"]`).click();
 
-test("image tool opens the native picker directly; click selects inline controls and double-click replaces without a form", async (t) => {
+test("image tool opens a frame form; explicit choose and Insert add the photo, while double-click replaces directly", async (t) => {
   const ui = await uiFixture(t, { decodeImage: decode }); await ui.openEditor(); ui.input("Keep text");
   const input = ui.q("#journalImageFiles"); let pickerCalls = 0; input.click = () => { pickerCalls++; };
   choose(ui, "image");
-  assert.equal(pickerCalls, 1); assert.equal(input.hidden, true);
+  assert.equal(pickerCalls, 0); assert.equal(input.hidden, true);
   assert.equal(ui.q('[data-panel="journal-image-upload"]'), null);
-  assert.equal(ui.q('[data-panel="journal-tool-context"]').hidden, true);
-  files(ui, [image.blob()]); await ui.until(() => nodes(ui).length === 1 && !input.disabled);
+  assert.equal(ui.q('[data-panel="journal-tool-context"]').hidden, false);
+  action(ui, "photo-choose").click(); assert.equal(pickerCalls, 1);
+  files(ui, [image.blob()]); await insertPreview(ui); await ui.until(() => nodes(ui).length === 1 && !input.disabled);
   const face = ui.q(".journal-flow-image"); face.click();
   assert.equal(ui.richEditor.getSelectedElement()?.type, "journal_image");
   assert.equal(ui.q('[data-panel="journal-tool-context"]').hidden, true);
@@ -50,8 +55,8 @@ for (const cancel of ["close", "done", "picker-cancel"]) test(`cancelled replace
   const ui = await uiFixture(t, { decodeImage: async () => {
     if (++decodes === 2) { started = true; await gate.promise; } return decode();
   } });
-  await ui.openEditor(); choose(ui, "image"); files(ui, [image.blob()]);
-  await ui.until(() => nodes(ui).length === 1 && !ui.q("#journalImageFiles").disabled); await ui.api.flushSave();
+  await ui.openEditor(); choose(ui, "image"); files(ui, [image.blob()]); await insertPreview(ui);
+  await insertPreview(ui); await ui.until(() => nodes(ui).length === 1 && !ui.q("#journalImageFiles").disabled); await ui.api.flushSave();
   select(ui); const original = nodes(ui)[0].node.attrs.mediaId;
   ui.q(".journal-flow-image").dispatchEvent(new ui.window.MouseEvent("dblclick", { bubbles: true, cancelable: true }));
   files(ui, [image.blob()]); await ui.until(() => started);
@@ -66,8 +71,8 @@ for (const cancel of ["close", "done", "picker-cancel"]) test(`cancelled replace
 
 test("multiple photos insert at the mapped selection, keep text/order and save actual Blobs without remount", async (t) => {
   const ui = await uiFixture(t, { decodeImage: decode }); await ui.openEditor(); ui.input("abcdef"); ui.select(1, 3);
-  const view = ui.editor.dom; choose(ui, "image"); files(ui, [image.blob(), image.blob()]);
-  await ui.until(() => nodes(ui).length === 2);
+  const view = ui.editor.dom; choose(ui, "image"); files(ui, [image.blob(), image.blob()]); await insertPreview(ui);
+  await insertPreview(ui); await ui.until(() => nodes(ui).length === 2);
   assert.equal(ui.editor.state.doc.textContent, "abcdef"); assert.equal(ui.editor.state.doc.firstChild.textContent, "abc");
   assert.equal(ui.editor.state.doc.lastChild.textContent, "def");
   assert.notEqual(nodes(ui)[0].node.attrs.mediaId, nodes(ui)[1].node.attrs.mediaId);
@@ -80,7 +85,7 @@ test("multiple photos insert at the mapped selection, keep text/order and save a
 
 test("photo selection opens no form and existing captions retain undo and read-only viewing", async (t) => {
   const ui = await uiFixture(t, { decodeImage: decode }); await ui.openEditor(); choose(ui, "image"); files(ui, [image.blob()]);
-  await ui.until(() => nodes(ui).length === 1); select(ui); const view = ui.editor.dom;
+  await insertPreview(ui); await ui.until(() => nodes(ui).length === 1); select(ui); const view = ui.editor.dom;
   const caption = "Opis sa <tag> znakovima 😀\nDrugi red";
   assert.equal(ui.q('[data-panel="journal-tool-context"]').hidden, true);
   assert.equal(ui.q('[data-panel="journal-image-caption-editor"]').hidden, true);
@@ -98,7 +103,7 @@ test("photo selection opens no form and existing captions retain undo and read-o
 
 test("image duplicate shares its Blob, delete/undo preserve stable IDs and no duplicate binary is stored", async (t) => {
   const ui = await uiFixture(t, { decodeImage: decode }); await ui.openEditor(); choose(ui, "image"); files(ui, [image.blob()]);
-  await ui.until(() => nodes(ui).length === 1); const original = select(ui);
+  await insertPreview(ui); await ui.until(() => nodes(ui).length === 1); const original = select(ui);
   action(ui, "duplicate-element").click(); const copy = nodes(ui)[1].node;
   assert.notEqual(copy.attrs.id, original.attrs.id); assert.equal(copy.attrs.mediaId, original.attrs.mediaId);
   await ui.api.flushSave(); assert.equal(await ui.database.table("media").count(), 1);
@@ -123,7 +128,7 @@ test("invalid or partially bad image batch is all-or-nothing with no text, Blob 
   const ui = await uiFixture(t, { decodeImage: decode }); await ui.openEditor(); ui.input("Keep"); await ui.api.flushSave();
   const before = clone(ui.editor.state.doc.toJSON()); choose(ui, "image");
   files(ui, [image.blob(), new Blob(["<svg/>"], { type: "image/svg+xml" })]);
-  await ui.until(() => !ui.q('[data-panel="journal-image-upload-status"]').hidden && !ui.q("#journalImageFiles").disabled);
+  await ui.until(() => ui.q('[data-panel="journal-photo-composer-status"]').textContent === ui.window.MentorI18n.t("journalBookPrototype.imageInvalid") && !ui.q("#journalImageFiles").disabled);
   assert.deepEqual(clone(ui.editor.state.doc.toJSON()), before); assert.equal(await ui.database.table("media").count(), 0);
   assert.equal(nodes(ui).length, 0); assert.equal(ui.api.getSnapshot().persistence.dirty, false);
 });
@@ -154,14 +159,14 @@ test("upload position follows text edits made while decode is pending", async (t
   const ui = await uiFixture(t, { decodeImage: async () => { started = true; await barrier.promise; return decode(); } });
   await ui.openEditor(); ui.input("abcd"); ui.select(2); choose(ui, "image"); files(ui, [image.blob()]); await ui.until(() => started);
   ui.editor.dispatch(ui.editor.state.tr.insertText("XX", 1)); barrier.resolve();
-  await ui.until(() => nodes(ui).length === 1);
+  await insertPreview(ui); await ui.until(() => nodes(ui).length === 1);
   assert.equal(ui.editor.state.doc.firstChild.textContent, "XXab"); assert.equal(ui.editor.state.doc.lastChild.textContent, "cd");
 });
 
 test("a failed image commit keeps the visible Blob draft and retry saves it", async (t) => {
   let fail = true;
   const ui = await uiFixture(t, { decodeImage: decode, repository(repo) { return { ...repo, saveDocument(...args) { return fail ? Promise.reject(new Error("quota")) : repo.saveDocument(...args); } }; } });
-  await ui.openEditor(); choose(ui, "image"); files(ui, [image.blob()]); await ui.until(() => nodes(ui).length === 1);
+  await ui.openEditor(); choose(ui, "image"); files(ui, [image.blob()]); await insertPreview(ui); await ui.until(() => nodes(ui).length === 1);
   await assert.rejects(ui.api.flushSave(), /quota/); const id = nodes(ui)[0].node.attrs.mediaId;
   assert.equal(await ui.database.table("media").count(), 0); assert.ok(ui.q(".journal-flow-image"));
   fail = false; ui.action("retry-save"); await ui.until(() => ui.api.getSnapshot().persistence.status === "saved");
@@ -171,16 +176,16 @@ test("a failed image commit keeps the visible Blob draft and retry saves it", as
 test("object URLs are scoped to node views and revoked after deletion", async (t) => {
   const urls = { created: [], revoked: [] };
   const ui = await uiFixture(t, { decodeImage: decode, urls }); await ui.openEditor(); choose(ui, "image"); files(ui, [image.blob()]);
-  await ui.until(() => nodes(ui).length === 1 && urls.created.length === 1);
-  const url = urls.created[0].url; select(ui); action(ui, "delete-element").click();
+  await insertPreview(ui); await ui.until(() => nodes(ui).length === 1 && urls.created.length === 2);
+  const url = urls.created[1].url; select(ui); action(ui, "delete-element").click();
   assert.ok(urls.revoked.includes(url));
-  command(ui, "undo"); await ui.until(() => urls.created.length === 2);
-  assert.notEqual(urls.created[1].url, url);
+  command(ui, "undo"); await ui.until(() => urls.created.length === 3);
+  assert.notEqual(urls.created[2].url, url);
 });
 
 test("reload restores photos and captions from owned media; Reading cannot mutate them", async (t) => {
   const first = await uiFixture(t, { decodeImage: decode }); await first.openEditor(); choose(first, "image"); files(first, [image.blob()]);
-  await first.until(() => nodes(first).length === 1); select(first);
+  await insertPreview(first); await first.until(() => nodes(first).length === 1); select(first);
   first.richEditor.updateImageCaption(first.richEditor.getSelectedElement(), "Saved caption");
   await first.api.flushSave(); const pair = await first.stored();
   const record = await first.repo.getMedia(pair.journal.id, nodes(first)[0].node.attrs.mediaId);
@@ -216,7 +221,7 @@ test("NodeView drops destroyed/stale reads and revokes the replaced image URL", 
 
 test("image error/loading states keep the same frame and retry remains local", async (t) => {
   const ui = await uiFixture(t, { decodeImage: decode }); await ui.openEditor(); choose(ui, "image"); files(ui, [image.blob()]);
-  await ui.until(() => nodes(ui).length === 1 && ui.q(".journal-flow-image img").hasAttribute("src"));
+  await insertPreview(ui); await ui.until(() => nodes(ui).length === 1 && ui.q(".journal-flow-image img").hasAttribute("src"));
   const frame = ui.q(".journal-flow-image"), img = frame.querySelector("img");
   img.dispatchEvent(new ui.window.Event("error")); assert.equal(frame.dataset.mediaState, "error");
   assert.equal(frame.querySelector("span").hidden, false);

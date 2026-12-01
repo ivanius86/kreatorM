@@ -45,6 +45,8 @@ function setup() {
   root.MentorRecipeProfileService = { gramsForIngredient:(ingredient) => Number(ingredient.quantity) };
   let entries = [];
   let intakeEntries = [];
+  let goalChange = "9999-12-31";
+  root.MentorNutritionGoals = { goalsForDate:(date) => ({ goals:{ energyKcal:date < goalChange ? 2000 : 2500, protein:50, carbohydrate:260, totalFat:70, fiber:30 } }) };
   const recipes = [{ id:"r", name:"Pirinač", servings:1, ingredients:[{ foodId:"rice", quantity:100, unit:"g" }] }];
   root.MentorPlanningRepository = { getMealPlanEntries:() => entries, getRecipes:() => recipes };
   root.MentorIntakeService = {
@@ -56,7 +58,7 @@ function setup() {
   load("js/nutrition/services/meal-plan-selectors.js");
   load("js/nutrition/services/intake-selectors.js");
   load("js/nutrition/tabs/statistika.js");
-  return { root, setEntries:(value) => { entries = value; }, setIntakeEntries:(value) => { intakeEntries = value; } };
+  return { root, setEntries:(value) => { entries = value; }, setIntakeEntries:(value) => { intakeEntries = value; }, setGoalChange:(date) => { goalChange = date; } };
 }
 
 test("statistics shows no planned values when the selected period has no meals", () => {
@@ -75,6 +77,7 @@ test("statistics calculates the selected period from saved planned meals", () =>
   assert.match(html, /Proteini: 20 g/);
   assert.match(html, /Pirinač/);
   assert.match(html, /Poznato 5 od 5/);
+  assert.doesNotMatch(html, /data-goal-form|nutrition-goal-row|Poređenje sa ciljevima/);
   const otherDay = root.MentorNutritionTabs.statistics({ period:"day", statisticsDate:new Date(2026, 10, 11) });
   assert.match(otherDay, /Kalorije: Nema podataka/);
 });
@@ -121,4 +124,34 @@ test("historical micronutrients with mixed units are not added together", () => 
   assert.equal(summary.nutrients[0].complete, false);
   assert.equal(summary.nutrients[0].amount, null);
   assert.equal(summary.nutrients[0].dailyReference, null);
+});
+
+test("weekly recorded values remain visible while goal UI is deferred", () => {
+  const { root, setIntakeEntries } = setup();
+  root.MentorNutritionGoals.goalsForDate = () => { throw new Error("deferred goal UI must not read goals"); };
+  const nutrition = { values:{ energyKcal:1000, protein:30, carbohydrate:100, totalFat:20, fiber:10 },
+    known:{ energyKcal:true, protein:true, carbohydrate:true, totalFat:true, fiber:true }, micronutrients:[] };
+  const days = Array.from({length:7}, (_,index) => `2026-11-${String(9+index).padStart(2,"0")}`);
+  const rows = days.map((day,index) => ({ mealPlanEntryId:`meal-${index}`, recipeName:"Logged", eatenDate:day, servings:1, nutrition }));
+  setIntakeEntries(rows);
+  const state = { period:"week", statisticsDate:new Date(2026,10,11), statisticsMode:"recorded" };
+  const full = root.MentorNutritionTabs.statistics(state);
+  assert.match(full, /Kalorije: 7[.,]000 kcal/);
+  assert.match(full, /Logged/);
+  assert.doesNotMatch(full, /data-goal-form|nutrition-goal-row|Poređenje sa ciljevima/);
+  setIntakeEntries(rows.slice(0,6));
+  const incomplete = root.MentorNutritionTabs.statistics(state);
+  assert.match(incomplete, /Kalorije: 6[.,]000 kcal/);
+  assert.doesNotMatch(incomplete, /data-goal-form|nutrition-goal-row/);
+});
+
+test("partial recorded nutrition stays unknown without goal UI", () => {
+  const { root, setIntakeEntries } = setup();
+  setIntakeEntries([{ mealPlanEntryId:"meal-1", recipeName:"Partial", eatenDate:"2026-11-10", servings:1,
+    nutrition:{ values:{energyKcal:null,protein:10,carbohydrate:20,totalFat:5,fiber:null}, partialValues:{energyKcal:200,protein:10,carbohydrate:20,totalFat:5,fiber:2},
+      known:{energyKcal:false,protein:true,carbohydrate:true,totalFat:true,fiber:false}, micronutrients:[] } }]);
+  const html = root.MentorNutritionTabs.statistics({ period:"day", statisticsDate:new Date(2026,10,10), statisticsMode:"recorded" });
+  assert.match(html, /Kalorije: Nema podataka/);
+  assert.match(html, /Vlakna: Nema podataka/);
+  assert.doesNotMatch(html, /data-goal-form|nutrition-goal-row|Poređenje sa ciljevima/);
 });

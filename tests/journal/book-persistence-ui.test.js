@@ -84,7 +84,7 @@ test("toolbar formatting uses the actual selection and survives save, language a
   assert.equal(ui.editor.state, state, "save and locale changes do not replace editor state/history");
   assert.equal(ui.q(".journal-rich-content"), field);
   assert.equal(ui.window.document.activeElement, field);
-  assert.equal(ui.q('[data-journal-rich-command="bold"]').getAttribute("title"), "Bold");
+  assert.equal(ui.q('[data-journal-rich-command="bold"]').getAttribute("aria-label"), "Bold");
   ui.q('[data-journal-rich-command="undo"]').click();
   assert.notDeepEqual(clone(ui.editor.state.doc.toJSON()), formatted);
   ui.q('[data-journal-rich-command="redo"]').click();
@@ -99,8 +99,8 @@ test("block controls and functional heading/quote contexts change canonical cont
   assert.equal(apply.disabled, false); apply.click();
   assert.equal(ui.editor.state.doc.firstChild.type.name, "heading");
   assert.equal(ui.api.getSnapshot().shell.popover, null);
-  const type = ui.q('[data-journal-rich-value="block"]'); type.value = "paragraph";
-  type.dispatchEvent(new ui.window.Event("change", { bubbles: true }));
+  ui.q('[data-journal-shell-action="format-style"]').click();
+  ui.q('[data-journal-rich-command="paragraph"]').click();
   ui.q('[data-journal-rich-command="bulletList"]').click();
   assert.equal(ui.editor.state.doc.firstChild.type.name, "bullet_list");
   ui.q('[data-journal-rich-command="bulletList"]').click();
@@ -108,16 +108,16 @@ test("block controls and functional heading/quote contexts change canonical cont
   assert.equal(ui.editor.state.doc.firstChild.type.name, "blockquote");
 });
 
-test("drawing requires its explicit composer Insert; Escape closes only context and restores visible plus", async (t) => {
+test("drawing requires its explicit composer Insert; Escape closes only context and restores its cover icon", async (t) => {
   const ui = await uiFixture(t); await ui.openEditor();
-  const plus = ui.q('[data-journal-shell-action="choose"]'); plus.click();
-  ui.q('[data-panel="journal-tool-chooser"] [data-shell-tool="drawing"]').click();
+  ui.action("pen-cover");
+  const drawing = ui.q('[data-journal-content="drawing"]'); drawing.click();
   assert.equal(ui.q('[data-journal-shell-action="apply-tool"]').disabled, true);
   const close = ui.q('[data-journal-shell-action="close-context"]');
   close.dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   assert.equal(ui.api.getSnapshot().mode, "editor");
   assert.equal(ui.api.getSnapshot().shell.popover, null);
-  assert.equal(ui.window.document.activeElement, plus);
+  assert.equal(ui.window.document.activeElement, drawing);
   assert.equal(ui.api.getSnapshot().persistence.dirty, false);
 });
 

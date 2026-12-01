@@ -1,11 +1,12 @@
 (function (root, factory) {
   "use strict";
   const common = typeof module === "object" && module.exports;
-  const policy = factory(root, common ? require("./journal-placement.js") : root.MentorJournalData?.Placement);
+  const policy = factory(root, common ? require("./journal-placement.js") : root.MentorJournalData?.Placement,
+    common ? require("./journal-photo-frames.js") : root.MentorJournalData?.PhotoFrames);
   if (typeof module === "object" && module.exports) module.exports = policy;
   const namespace = root.MentorJournalData = root.MentorJournalData || {};
   namespace.MediaPolicy = policy;
-})(typeof window !== "undefined" ? window : globalThis, function (root, placement) {
+})(typeof window !== "undefined" ? window : globalThis, function (root, placement, frames) {
   "use strict";
   const SYMBOLS = Object.freeze({ star: "✦", heart: "♡", leaf: "❧", sun: "☀", moon: "☾", flower: "❀" });
   const LIMITS = Object.freeze({ maxFileBytes: 10 * 1024 * 1024, maxBatchFiles: 8, maxBatchBytes: 40 * 1024 * 1024, maxPixels: 24000000, maxSide: 12000, maxCaptionLength: 200 });
@@ -22,7 +23,8 @@
     return caption;
   }
   function validateImageAttributes(attrs, options = {}) {
-    requireValue(attrs && typeof attrs === "object" && !Array.isArray(attrs) && Object.keys(attrs).every((key) => ["id", "mediaId", "caption", "intrinsicWidth", "intrinsicHeight", "placement"].includes(key)), "Image attributes contain unsupported properties.");
+    requireValue(attrs && typeof attrs === "object" && !Array.isArray(attrs) && Object.keys(attrs).every((key) => ["id", "mediaId", "caption", "intrinsicWidth", "intrinsicHeight", "placement", "frameKey"].includes(key)), "Image attributes contain unsupported properties.");
+    requireValue(attrs.frameKey == null || frames?.has(attrs.frameKey), "Image frame is invalid.");
     requireValue((options.requireId === false && attrs.id == null) || isId(attrs.id), "Image node identity is invalid.");
     requireValue(isId(attrs.mediaId), "Image media reference is invalid.");
     validateCaption(attrs.caption);

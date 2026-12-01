@@ -64,6 +64,7 @@
         if(id&&index<0)throw new Error("RECIPE_NOT_FOUND");
         if(!id&&envelope.recipes.some((item)=>item.id===recordId))throw new Error("RECIPE_ALREADY_EXISTS");
         const current=index>=0?envelope.recipes[index]:null,record={id:recordId,name:String(value.name).trim(),description:String(value.description||"").trim(),videoUrl:String(value.videoUrl||"").trim(),servings:Number(value.servings),mealType:value.mealType||"breakfast",ingredients:value.ingredients.map((item)=>({foodId:item.foodId,quantity:Number(item.quantity),unit:item.unit})),filterMetadata:recipeMetadataForSave(value.filterMetadata,current?.filterMetadata),image,imageMeta,...attributionForSave(value,current),createdAt:current?.createdAt||stamp,updatedAt:stamp};
+        if(current?.archivedAt)record.archivedAt=current.archivedAt;
         if(index>=0)envelope.recipes[index]=record;else envelope.recipes.push(record);
         if(id)envelope.mealPlanEntries.filter((entry)=>entry.recipeId===record.id&&entry.status!=="completed").forEach((entry)=>{releaseEntry(envelope,entry.id,stamp);syncEntryInto(envelope,entry,record,stamp);});
         return record;
@@ -73,11 +74,67 @@
     }catch(error){if(replacedLocal)await imageStorage.restoreEntity("recipe",recordId,previousImage);throw error;}
   }
   function available(foodId,unit){const food=inventory().getFood(foodId);return round(repository().getBatches().filter((batch)=>batch.foodId===foodId&&Number(batch.quantity)>0&&inventory().statusForBatch(batch)!=="expired"&&conversion().isCompatibleForFood(batch.unit,unit,food)).reduce((sum,batch)=>sum+conversion().convertForFood(inventory().availableForBatch(batch),batch.unit,unit,food),0));}
+  // Read-only presentation status. Reuse the reservation engine on a detached
+  // copy of this meal's assigned batches; opening the calendar never writes.
+  function mealAvailability(entry, recipe, allAllocations = repository().getAllocations()) {
+    const rows = allAllocations.filter((row) => row.mealPlanEntryId === entry.id && row.status !== "released");
+    const foods = new Set((recipe?.ingredients || []).map((item) => item.foodId));
+    const result = { rows, total:foods.size, available:0, missing:0, status:"unknown" };
+    if (!foods.size || !rows.length || [...foods].some((id) => !rows.some((row) => row.foodId === id))) return result;
+    if (rows.some((row) => !foods.has(row.foodId) || ![...ACTIVE, "consumed", "skipped"].includes(row.status)
+      || !Number.isFinite(Number(row.requiredQuantity)) || !(Number(row.requiredQuantity) > 0)
+      || row.reservedQuantity == null || !Number.isFinite(Number(row.reservedQuantity)) || Number(row.reservedQuantity) < 0
+      || !inventory().ALLOWED_UNITS.includes(row.unit))) return result;
+    const completed = entry.status === "completed" || Boolean(entry.completedAt);
+    if (completed) {
+      if (rows.some((row) => row.status === "consumed" && (row.consumedQuantity == null || !Number.isFinite(Number(row.consumedQuantity))))) return result;
+      const missing = new Set(rows.filter((row) => row.status !== "consumed" || !Number.isFinite(Number(row.consumedQuantity)) || Number(row.consumedQuantity) < Number(row.requiredQuantity)).map((row) => row.foodId));
+      return { ...result, available:foods.size - missing.size, missing:missing.size, status:missing.size ? "missing" : "available" };
+    }
+    if (rows.some((row) => !ACTIVE.includes(row.status))) return result;
+    if (!positiveNumber(recipe.servings) || !positiveNumber(entry.servings) || !validDate(entry.plannedDate)
+      || recipe.ingredients.some((item) => !positiveNumber(item.quantity) || !inventory().ALLOWED_UNITS.includes(item.unit))) return result;
+    try {
+      const missing = window.MentorMealPlanSelectors.missingIngredients([entry], rows, { recipes:[recipe] });
+      if (missing.length) return { ...result, available:Math.max(0, foods.size - missing.length), missing:missing.length, status:"missing" };
+      const assigned = new Set(rows.filter((row) => Number(row.reservedQuantity) > 0).map((row) => row.inventoryBatchId));
+      const preview = clone({ batches:repository().getBatches().filter((batch) => assigned.has(batch.id)), allocations:allAllocations.filter((row) => row.mealPlanEntryId !== entry.id) });
+      const checked = syncEntryInto(preview, entry, recipe, new Date().toISOString());
+      const missingFoods = new Set(checked.filter((row) => ["missing", "partially_reserved"].includes(row.status)).map((row) => row.foodId));
+      return { ...result, available:foods.size - missingFoods.size, missing:missingFoods.size, status:missingFoods.size ? "missing" : "available" };
+    } catch (_) { return result; }
+  }
+  function setRecipeArchived(id, archived) {
+    if (typeof archived !== "boolean") throw new Error("INVALID_RECIPE_ARCHIVE_STATE");
+    return repository().mutate((envelope) => {
+      const recipe = envelope.recipes.find((item) => item.id === id);
+      if (!recipe) throw new Error("RECIPE_NOT_FOUND");
+      if (Boolean(recipe.archivedAt) === Boolean(archived)) return recipe;
+      const stamp = new Date().toISOString();
+      recipe.archivedAt = archived ? stamp : null;
+      recipe.updatedAt = stamp;
+      return recipe;
+    });
+  }
+  async function removeRecipe(id) {
+    const removed = await repository().mutate((envelope) => {
+      const recipe = envelope.recipes.find((item) => item.id === id);
+      if (!recipe) throw new Error("RECIPE_NOT_FOUND");
+      if (envelope.mealPlanEntries.some((item) => item.recipeId === id)
+        || (envelope.intakeEntries || []).some((item) => item.recipeId === id)) throw new Error("RECIPE_IN_USE");
+      envelope.recipes = envelope.recipes.filter((item) => item.id !== id);
+      envelope.recipeFavoriteIds = (envelope.recipeFavoriteIds || []).filter((item) => item !== id);
+      return recipe;
+    });
+    if (removed.image?.imageType === "local") await window.MentorData.repositories.media.removeEntity("recipe", id);
+    return removed;
+  }
   function saveMealPlanEntry(value,id){
     const result=validateEntry(value,{skipRecipeLookup:true});if(!result.valid)throw validationError("MEAL_PLAN_VALIDATION_FAILED",result.errors);
     return repository().mutate((envelope)=>{
       const validation=validateEntry(value,{envelope});
       if(!validation.valid)throw validationError("MEAL_PLAN_VALIDATION_FAILED",validation.errors);
+      if(validation.recipe.archivedAt && (!id || !envelope.mealPlanEntries.some((entry)=>entry.id===id && entry.recipeId===value.recipeId)))throw new Error("RECIPE_ARCHIVED");
       const stamp=new Date().toISOString(),index=id?envelope.mealPlanEntries.findIndex((item)=>item.id===id):-1;
       if(id&&index<0)throw new Error("MEAL_PLAN_ENTRY_NOT_FOUND");
       const current=index>=0?envelope.mealPlanEntries[index]:null,mealType=validation.mealType,sameSegment=current?.plannedDate===value.plannedDate&&calendarSegment(current.mealType)===calendarSegment(mealType),existingOrders=envelope.mealPlanEntries.filter((item)=>item.id!==id&&item.plannedDate===value.plannedDate&&calendarSegment(item.mealType)===calendarSegment(mealType)).map((item)=>Number(item.displayOrder)).filter((order)=>Number.isFinite(order)),displayOrder=sameSegment?current.displayOrder:Math.max(-1,...existingOrders)+1,entry={id:id||window.MentorNutritionId.create("meal_plan_entry"),recipeId:value.recipeId,plannedDate:value.plannedDate,mealType,servings:Number(value.servings),status:value.status||"planned",displayOrder,createdAt:current?.createdAt||stamp,updatedAt:stamp};
@@ -106,6 +163,7 @@
   function summary(entryId){const rows=allocations(entryId);return rows.reduce((result,item)=>{result.required=round(result.required+Number(item.requiredQuantity||0));result.reserved=round(result.reserved+Number(item.reservedQuantity||0));if(["missing","partially_reserved"].includes(item.status))result.missing=round(result.missing+Math.max(0,Number(item.requiredQuantity||0)-Number(item.reservedQuantity||0)));return result;},{required:0,reserved:0,missing:0});}
   function validateCopyTarget(value,source){return {valid:Boolean(source)&&Boolean(value)&&(value.plannedDate!==source.plannedDate||value.mealType!==source.mealType),errors:source&&value&&(value.plannedDate===source.plannedDate&&value.mealType===source.mealType)?[{field:"copyTarget",code:"copySameSlot"}]:[]};}
   function assertConstraints(recipe,constraints={},foodEnvelope){
+    if(recipe.archivedAt)throw new Error("RECIPE_ARCHIVED");
     if(!Number.isFinite(recipe.servings)||recipe.servings<1||recipe.servings>20)throw new Error("INVALID_RECIPE");
     if(!Array.isArray(recipe.ingredients)||!recipe.ingredients.length||recipe.ingredients.length>20)throw new Error("INVALID_RECIPE");
     recipe.ingredients.forEach(item=>{
@@ -142,5 +200,5 @@
       envelope.mealPlanEntries.push(entry);syncEntryInto(envelope,entry,recipe,stamp);return entry;
     });
   }
-  window.MentorPlanningService={validateRecipe,saveRecipe,available,validateEntry,validateCopyTarget,saveMealPlanEntry,reorderCalendarSegment,removeMealPlanEntry,resyncActiveReservations,completeMealPlanEntry,uncompleteMealPlanEntry,allocations,summary,assertConstraints,createRecipeIfAbsent,createMealPlanEntryIfAbsent};
+  window.MentorPlanningService={validateRecipe,saveRecipe,setRecipeArchived,removeRecipe,mealAvailability,available,validateEntry,validateCopyTarget,saveMealPlanEntry,reorderCalendarSegment,removeMealPlanEntry,resyncActiveReservations,completeMealPlanEntry,uncompleteMealPlanEntry,allocations,summary,assertConstraints,createRecipeIfAbsent,createMealPlanEntryIfAbsent};
 })();

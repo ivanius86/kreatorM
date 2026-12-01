@@ -24,6 +24,74 @@ function locks() {
 }
 
 for (const kind of ["localStorage", "indexeddb"]) {
+  test(`${kind}: dated goals persist, preserve baseline and reject retroactive or invalid changes`, async (t) => {
+    const shared = await backend(kind); t.after(shared.close);
+    const first = await app(shared), goals = first.root.MentorNutritionGoals;
+    const day = new Date(), key = (date) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+    const today = key(day), before = new Date(day), after = new Date(day);
+    before.setDate(day.getDate()-1); after.setDate(day.getDate()+1);
+    const baseline = clone(first.root.MentorMealPlanSelectors.dailyGoals());
+    const current = { ...baseline, energyKcal:2200, protein:90 };
+    const next = { ...current, energyKcal:2400 };
+    await goals.saveGoals(current,today);
+    await goals.saveGoals(next,key(after));
+    assert.deepEqual(clone(goals.goalsForDate(key(before)).goals), baseline);
+    assert.deepEqual(clone(goals.goalsForDate(today).goals), current);
+    assert.deepEqual(clone(goals.goalsForDate(key(after)).goals), next);
+    const snapshot = await shared.snapshot();
+    assert.equal(snapshot.nutritionGoalHistory.length,3);
+    await rejectCall(() => goals.saveGoals(current,key(before)), /NUTRITION_GOALS_INVALID/);
+    await rejectCall(() => goals.saveGoals({ ...current, fiber:0 },today), /NUTRITION_GOALS_INVALID/);
+    assert.deepEqual((await shared.snapshot()).nutritionGoalHistory,snapshot.nutritionGoalHistory);
+    const reopened = await app(shared);
+    assert.deepEqual(clone(reopened.root.MentorNutritionGoals.goalsForDate(key(after)).goals), next);
+  });
+
+  test(`${kind}: recipe deletion clears unused recipe and favorites, but preserves linked plans and intake`, async (t) => {
+    const shared = await backend(kind); t.after(shared.close);
+    const first = await app(shared);
+    const unused = await first.planning.saveRecipe(recipe());
+    await first.root.MentorPlanningRepository.toggleRecipeFavorite(unused.id);
+    await first.planning.setRecipeArchived(unused.id, true);
+    await first.planning.removeRecipe(unused.id);
+    assert.equal(first.root.MentorPlanningRepository.getRecipeById(unused.id), null);
+    assert.equal((await shared.snapshot()).recipeFavoriteIds.includes(unused.id), false);
+
+    const linked = await first.planning.saveRecipe(recipe());
+    await first.inventory.saveBatch(draft(100));
+    const planned = (await first.planning.saveMealPlanEntry(meal(linked.id))).entry;
+    const beforePlanDelete = await shared.snapshot();
+    await assert.rejects(() => first.planning.removeRecipe(linked.id), /RECIPE_IN_USE/);
+    assert.deepEqual(await shared.snapshot(), beforePlanDelete);
+    await first.root.MentorIntakeService.saveForMealPlanEntry(planned.id, { eatenDate:"2030-02-01", servings:1 });
+    await first.planning.removeMealPlanEntry(planned.id);
+    const beforeIntakeDelete = await shared.snapshot();
+    await assert.rejects(() => first.planning.removeRecipe(linked.id), /RECIPE_IN_USE/);
+    assert.deepEqual(await shared.snapshot(), beforeIntakeDelete);
+  });
+
+  test(`${kind}: recipe archive preserves plans and intake, survives reload and can be restored`, async (t) => {
+    const shared = await backend(kind); t.after(shared.close);
+    const first = await app(shared);
+    const saved = await first.planning.saveRecipe(recipe());
+    await first.inventory.saveBatch(draft(200));
+    const planned = (await first.planning.saveMealPlanEntry(meal(saved.id))).entry;
+    await first.root.MentorIntakeService.saveForMealPlanEntry(planned.id, { eatenDate:"2030-02-01", servings:1 });
+    const before = await shared.snapshot();
+    const archived = await first.planning.setRecipeArchived(saved.id, true);
+    assert.ok(archived.archivedAt);
+    const after = await shared.snapshot();
+    for (const field of ["batches", "allocations", "mealPlanEntries", "intakeEntries"]) assert.deepEqual(after[field], before[field]);
+    await assert.rejects(async () => first.planning.saveMealPlanEntry(meal(saved.id)), /RECIPE_ARCHIVED/);
+    await first.planning.saveMealPlanEntry({ ...meal(saved.id), servings:2 }, planned.id);
+    await first.planning.saveRecipe({ ...saved, name:"Archived edit" }, saved.id);
+    const reopened = await app(shared);
+    assert.ok(reopened.root.MentorPlanningRepository.getRecipeById(saved.id).archivedAt);
+    assert.ok(reopened.root.MentorPlanningRepository.getRecipes().some((item) => item.id === saved.id));
+    await reopened.planning.setRecipeArchived(saved.id, false);
+    assert.equal(reopened.root.MentorPlanningRepository.getRecipeById(saved.id).archivedAt, null);
+    await reopened.planning.saveMealPlanEntry(meal(saved.id));
+  });
   test(`${kind}: eaten ledger is independent, persistent and scales its original snapshot after source changes`, async (t) => {
     const shared = await backend(kind); t.after(shared.close);
     const first = await app(shared), intake = first.root.MentorIntakeService;
@@ -125,6 +193,24 @@ test("optional intake ledger preserves absent compatibility and rejects malforme
   shared.storage.setItem(INVENTORY_KEY, raw);
   shared.storage.removeItem(INVENTORY_KEY + "_backup");
   await assert.rejects(app(shared), { code: "DATA_RECOVERY_REQUIRED" });
+  assert.equal(shared.storage.getItem(INVENTORY_KEY), raw);
+});
+
+test("optional goal history stays compatible with old data and rejects malformed saved records", async (t) => {
+  const shared = await backend("localStorage"); t.after(shared.close);
+  const first = await app(shared);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/validation/legacy-payload.validators.js"), "utf8"), first.root);
+  const original = await shared.snapshot();
+  delete original.nutritionGoalHistory;
+  assert.deepEqual(clone(first.root.MentorNutritionInventoryStorage.normalize(original).nutritionGoalHistory), []);
+  assert.equal(first.root.MentorDataPhase0.LegacyPayloadValidators.validateParsedValue(INVENTORY_KEY, original).length, 0);
+  const malformed = { ...original, nutritionGoalHistory:[{ id:"bad", effectiveDate:"2026-02-30", goals:{ energyKcal:0 } }] };
+  assert.ok(first.root.MentorNutritionInventoryStorage.validate(first.root.MentorNutritionInventoryStorage.normalize(malformed)).length);
+  assert.ok(first.root.MentorDataPhase0.LegacyPayloadValidators.validateParsedValue(INVENTORY_KEY, malformed).length);
+  const raw = JSON.stringify(malformed);
+  shared.storage.setItem(INVENTORY_KEY, raw);
+  shared.storage.removeItem(INVENTORY_KEY + "_backup");
+  await assert.rejects(app(shared), { code:"DATA_RECOVERY_REQUIRED" });
   assert.equal(shared.storage.getItem(INVENTORY_KEY), raw);
 });
 
@@ -230,6 +316,7 @@ async function app(shared) {
     "js/nutrition/services/recipe-profile.service.js",
     "js/nutrition/services/food-nutrition.service.js",
     "js/nutrition/services/meal-plan-selectors.js",
+    "js/nutrition/services/goals.service.js",
     "js/nutrition/services/inventory.service.js",
     "js/nutrition/services/planning.service.js",
     "js/nutrition/services/intake.service.js"

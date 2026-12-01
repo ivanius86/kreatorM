@@ -17,7 +17,6 @@
       this.frame.dataset.panel = "journal-photo-frame";
       this.frame.alt = ""; this.frame.draggable = false; this.frame.setAttribute("aria-hidden", "true");
       this.frame.addEventListener("error", () => { this.frame.hidden = true; this.photo.dataset.frameError = "true"; });
-      this.frame.src = "assets/journal/frames/vintage-torn-tape.png";
       this.photo.append(this.image, this.frame);
       this.tools = this.document.createElement("div"); this.tools.className = "journal-photo-tools";
       this.tools.dataset.panel = "journal-photo-tools"; this.tools.setAttribute("role", "toolbar");
@@ -76,6 +75,11 @@
     }
     render() {
       this.dom.dataset.journalNode = this.node.attrs.id;
+      const frame = root.MentorJournalData.PhotoFrames.get(this.node.attrs.frameKey);
+      this.photo.dataset.frameKey = this.dom.dataset.frameKey = frame.key;
+      this.dom.style.setProperty("--journal-frame-aspect", String(frame.aspect));
+      Object.entries(frame.window).forEach(([name, value]) => this.photo.style.setProperty(`--journal-photo-${name}`, `${value * 100}%`));
+      if (this.frame.getAttribute("src") !== frame.src) { this.frame.hidden = false; delete this.photo.dataset.frameError; this.frame.src = frame.src; }
       this.caption.hidden = !this.node.attrs.caption;
       this.captionButton.textContent = this.node.attrs.caption;
       if (this.dialogText) this.dialogText.textContent = this.node.attrs.caption;
@@ -133,7 +137,10 @@
       this.dialog.remove(); this.dialog = this.dialogText = this.dialogClose = null;
       if (focus && this.previousFocus?.isConnected) this.previousFocus.focus({ preventScroll: true });
     }
-    stopEvent(event) { return Boolean(event.target.closest?.("button")); }
+    stopEvent(event) {
+      return Boolean(event.target.closest?.("button")) || Boolean(this.options.isEditable?.() &&
+        ["pointerdown", "mousedown", "dragstart"].includes(event.type));
+    }
     ignoreMutation() { return true; }
     destroy() {
       this.destroyed = true; this.generation++; this.image.onload = this.image.onerror = null;

@@ -97,6 +97,21 @@ test("search, selection, nutrient sections and the system copy action survive th
   assert.doesNotMatch(context.MentorNutritionTabs.foods(state), /nutrition-library-header/);
 });
 
+test("food and inventory searches come first; success notices stay hidden and errors remain visible", () => {
+  const { context, state } = setup();
+  for (const [tab, searchId] of [["foods", "nutrition-food-search"], ["fridge", "nutrition-inventory-search"]]) {
+    state.notice = { type:"success", text:"Saved successfully" };
+    let html = context.MentorNutritionTabs[tab](state);
+    assert.ok(html.startsWith(tab === "foods" ? '<div class="nutrition-food-filters"' : '<div class="nutrition-filters nutrition-inventory-filters"'));
+    assert.ok(html.includes(`id="${searchId}"`));
+    assert.doesNotMatch(html, /Saved successfully/);
+    state.notice = { type:"error", text:"Save failed" };
+    html = context.MentorNutritionTabs[tab](state);
+    assert.ok(html.indexOf(`id="${searchId}"`) < html.indexOf("Save failed"));
+    assert.match(html, /role="alert">Save failed/);
+  }
+});
+
 test("inventory cards keep custom locations; expiry selections resolve from the filtered list", () => {
   const { context, state } = setup();
   state.inventoryFilters.locationId = "custom";
@@ -126,8 +141,24 @@ test("inventory remaining column shows stored quantity even when all units are r
   const table = context.MentorNutritionTabs.fridge(state).split("<tbody>")[1].split("</tbody>")[0];
   const selected = table.match(/<tr[^>]*data-id="second"[\s\S]*?<\/tr>/)?.[0];
   assert.ok(selected);
-  assert.match(selected, new RegExp(`<td>${batches.find(row => row.id === "second").quantity} [^<]+<\\/td>`));
-  assert.doesNotMatch(selected, /<td>0 [^<]+<\/td>/);
+  assert.match(selected, /Total quantity: 100 g/);
+  assert.match(selected, /Reserved: 100 g/);
+  assert.match(selected, /Available: 0 g/);
+  assert.match(selected, /nutrition-stock-quantity-reserved" style="width:100%/);
+});
+
+test("inventory quantity breakdown uses service values and renders a reserved/free split", () => {
+  const { context, state } = setup();
+  context.MentorInventoryService.reservedForBatch = id => id === "second" ? 60 : 0;
+  context.MentorInventoryService.availableForBatch = batch => batch.id === "second" ? 40 : batch.quantity;
+  const html = context.MentorNutritionTabs.fridge(state);
+  const selected = html.match(/<tr[^>]*data-id="second"[\s\S]*?<\/tr>/)?.[0];
+  assert.match(selected, /Total quantity: 100 g/);
+  assert.match(selected, /Reserved: 60 g/);
+  assert.match(selected, /Available: 40 g/);
+  assert.match(selected, /quantity-reserved" style="width:60%/);
+  assert.match(selected, /quantity-free" style="width:40%/);
+  assert.doesNotMatch(html, /width:NaN/);
 });
 
 test("empty inventory renders safely and the supplied PNG assets retain alpha channels", () => {

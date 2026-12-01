@@ -90,6 +90,11 @@ function withRichContent(document, content, options = {}) {
     throw failure("JOURNAL_POSITIONED_OBJECTS_CHANGED");
   }
   const next = { ...source, flow: clone(json.content), positionedObjects };
+  const omitDefaultFrame = (nodes) => nodes.forEach((node) => {
+    if (node.type === "journal_image" && node.attrs.frameKey == null) delete node.attrs.frameKey;
+    if (node.content) omitDefaultFrame(node.content);
+  });
+  omitDefaultFrame(next.flow);
   model.validateDocument(next);
   model.assertLegacyCaptureUnchanged(source, next);
   return next;

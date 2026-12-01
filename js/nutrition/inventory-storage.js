@@ -7,15 +7,15 @@
   const LEGACY_BACKUP_KEY = `${KEY}_legacy_backup`;
   const LEGACY_KEYS = ["mentor_nutrition_fridge_v1", "mentor_nutrition_stock_v1"];
   const VERSION = 1;
-  const COLLECTIONS = ["batches", "locations", "allocations", "preferences", "stores", "recipes", "mealPlanEntries", "shoppingItems", "recipeFavoriteIds", "intakeEntries", "migrations"];
+  const COLLECTIONS = ["batches", "locations", "allocations", "preferences", "stores", "recipes", "mealPlanEntries", "shoppingItems", "recipeFavoriteIds", "intakeEntries", "nutritionGoalHistory", "migrations"];
   const clone = (value) => value == null ? value : JSON.parse(JSON.stringify(value));
-  const empty = () => ({ version: VERSION, updatedAt: null, batches: [], locations: [], allocations: [], preferences: [], stores: [], recipes: [], mealPlanEntries: [], shoppingItems: [], recipeFavoriteIds: [], intakeEntries: [], migrations: [] });
+  const empty = () => ({ version: VERSION, updatedAt: null, batches: [], locations: [], allocations: [], preferences: [], stores: [], recipes: [], mealPlanEntries: [], shoppingItems: [], recipeFavoriteIds: [], intakeEntries: [], nutritionGoalHistory: [], migrations: [] });
 
   function normalize(value) {
     const result = { ...empty(), ...(value && typeof value === "object" ? value : {}) };
     // The optional ledger defaults only when absent. A malformed present value
     // must reach validation intact, so recovery never replaces it with emptiness.
-    COLLECTIONS.forEach((key) => { if (key !== "intakeEntries") result[key] = Array.isArray(result[key]) ? result[key] : []; });
+    COLLECTIONS.forEach((key) => { if (key !== "intakeEntries" && key !== "nutritionGoalHistory") result[key] = Array.isArray(result[key]) ? result[key] : []; });
     result.version = VERSION;
     return result;
   }
@@ -23,7 +23,19 @@
   function validate(value) {
     const errors = [];
     if (!value || typeof value !== "object") return [{ code: "inventory.storage.invalid" }];
-    COLLECTIONS.forEach((key) => { if (key === "intakeEntries" && !Object.prototype.hasOwnProperty.call(value, key)) return; if (!Array.isArray(value[key])) errors.push({ code: `inventory.storage.${key}.invalid` }); });
+    COLLECTIONS.forEach((key) => { if (["intakeEntries", "nutritionGoalHistory"].includes(key) && !Object.prototype.hasOwnProperty.call(value, key)) return; if (!Array.isArray(value[key])) errors.push({ code: `inventory.storage.${key}.invalid` }); });
+    if (Array.isArray(value.nutritionGoalHistory)) {
+      const dates = new Set(), ids = new Set();
+      value.nutritionGoalHistory.forEach((row) => {
+        const validDate = typeof row?.effectiveDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.effectiveDate)
+          && !Number.isNaN(Date.parse(`${row.effectiveDate}T00:00:00Z`))
+          && new Date(`${row.effectiveDate}T00:00:00Z`).toISOString().slice(0,10) === row.effectiveDate;
+        const validGoals = row?.goals && ["energyKcal", "protein", "carbohydrate", "totalFat", "fiber"].every((code) =>
+          typeof row.goals[code] === "number" && Number.isFinite(row.goals[code]) && row.goals[code] > 0);
+        if (!row?.id || !validDate || !validGoals || dates.has(row.effectiveDate) || ids.has(row.id)) errors.push({ code:"inventory.storage.nutritionGoalHistory.recordInvalid" });
+        dates.add(row?.effectiveDate); ids.add(row?.id);
+      });
+    }
     if (Array.isArray(value.recipeFavoriteIds) && value.recipeFavoriteIds.some((id) => typeof id !== "string" || !id)) errors.push({ code: "inventory.storage.recipeFavoriteIds.invalid" });
     if (Array.isArray(value.intakeEntries) && value.intakeEntries.length) {
       const validation = window.MentorNutritionIntakeValidation;

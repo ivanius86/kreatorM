@@ -146,6 +146,7 @@ test("micronutrient status and summary remain unknown for incomplete ingredients
   assert.equal(result.status, "unknown");
   assert.equal(result.percent, null);
   assert.equal(result.nutrients[0].amount, null);
+  assert.equal(result.nutrients[0].partialAmount, 80);
   assert.equal(result.nutrients[0].complete, false);
   const complete = window.MentorMealPlanSelectors.micronutrientSummary(entries, [{ ...recipes[0], ingredients:recipes[0].ingredients.slice(0,1) }], microOverrides);
   assert.equal(complete.nutrients[0].amount, 80);
@@ -182,6 +183,7 @@ test("mixed complete and incomplete meals preserve known totals and null unknown
   assert.equal(result.values.protein, 20);
   assert.equal(result.known.fiber, false);
   assert.equal(result.values.fiber, null);
+  assert.equal(result.partialValues.fiber, 3);
 });
 
 test("missing allocations are combined by food and unit", () => {

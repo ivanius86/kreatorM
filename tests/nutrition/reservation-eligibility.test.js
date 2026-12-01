@@ -43,6 +43,7 @@ function fixture(initial = {}) {
   for (const file of [
     "js/nutrition/services/unit-conversion.service.js",
     "js/nutrition/services/inventory.service.js",
+    "js/nutrition/services/meal-plan-selectors.js",
     "js/nutrition/repositories/planning.repository.js",
     "js/nutrition/services/planning.service.js"
   ]) vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), root, { filename: file });
@@ -53,6 +54,56 @@ const batch = (id, expiryDate, quantity = 10, unit = "g", foodId = "food") => ({
 const request = (extra = {}) => ({ mealPlanEntryId: "meal", recipeId: "recipe", foodId: "food", unit: "g", requiredQuantity: 10, plannedDate: "2030-01-05", mealType: "lunch", ...extra });
 const recipe = (foodId = "food", quantity = 10, unit = "g") => ({ id: "recipe", name: "Test recipe", servings: 1, mealType: "lunch", ingredients: [{ foodId, quantity, unit }] });
 const active = (envelope, entryId = "meal") => envelope.allocations.filter((row) => row.mealPlanEntryId === entryId && ACTIVE.includes(row.status));
+
+test("meal availability stays unknown until every ingredient has a checked allocation", () => {
+  const r = recipe();
+  const f = fixture({ recipes:[r], batches:[batch("stock", "2030-02-01", 100)] });
+  const entry = { id:"meal", recipeId:r.id, plannedDate:"2030-01-05", servings:1 };
+  assert.equal(f.planning.mealAvailability(entry, r).status, "unknown");
+  const partialRecipe = { ...r, ingredients:[...r.ingredients, { foodId:"egg", quantity:1, unit:"kom" }] };
+  f.envelope.allocations.push({ mealPlanEntryId:"meal", foodId:"food", inventoryBatchId:"stock", unit:"g", requiredQuantity:10, reservedQuantity:10, status:"reserved" });
+  assert.equal(f.planning.mealAvailability(entry, partialRecipe).status, "unknown");
+  f.envelope.allocations[0].reservedQuantity = null;
+  assert.equal(f.planning.mealAvailability(entry, r).status, "unknown");
+});
+
+test("meal availability uses dated reservations, not physical presence or another meal's stock", async () => {
+  const r = recipe("food", 60);
+  const f = fixture({ recipes:[r], batches:[batch("stock", "2030-01-05", 100)] });
+  const input = { recipeId:r.id, plannedDate:"2030-01-05", servings:1, mealType:"lunch" };
+  const first = (await f.planning.saveMealPlanEntry(input)).entry;
+  const second = (await f.planning.saveMealPlanEntry(input)).entry;
+  const before = clone(f.envelope);
+  assert.equal(f.planning.mealAvailability(first, r).status, "available");
+  assert.equal(f.planning.mealAvailability(second, r).status, "missing");
+  assert.deepEqual(clone(f.envelope), before);
+  f.envelope.batches[0].expiryDate = "2030-01-04";
+  assert.equal(f.planning.mealAvailability(first, r).status, "missing");
+  f.envelope.batches[0].expiryDate = "invalid";
+  assert.equal(f.planning.mealAvailability(first, r).status, "missing");
+  f.envelope.batches[0].expiryDate = "2030-01-05";
+  f.envelope.batches[0].quantity = 20;
+  assert.equal(f.planning.mealAvailability(first, r).status, "missing");
+});
+
+test("availability checks mixed egg units and detects stale overbooked reservations without writing", async () => {
+  const r = recipe("egg", 2, "kom");
+  const f = fixture({ recipes:[r], batches:[batch("eggs", "2030-01-05", 100, "g", "egg")] });
+  const entry = (await f.planning.saveMealPlanEntry({ recipeId:r.id, plannedDate:"2030-01-05", servings:1, mealType:"lunch" })).entry;
+  assert.equal(f.planning.mealAvailability(entry, r).status, "available");
+  f.envelope.allocations.push({ id:"other", mealPlanEntryId:"other", inventoryBatchId:"eggs", foodId:"egg", unit:"kom", reservedQuantity:1, requiredQuantity:1, status:"reserved" });
+  const before = clone(f.envelope);
+  assert.equal(f.planning.mealAvailability(entry, r).status, "missing");
+  assert.deepEqual(clone(f.envelope), before);
+});
+
+test("completed meal availability reads consumed allocations even after its stock is gone", () => {
+  const r = recipe(), entry = { id:"meal", status:"completed", servings:1, plannedDate:"2029-12-01" };
+  const f = fixture({ allocations:[{ mealPlanEntryId:"meal", foodId:"food", unit:"g", requiredQuantity:10, reservedQuantity:10, consumedQuantity:10, status:"consumed" }] });
+  assert.equal(f.planning.mealAvailability(entry, r).status, "available");
+  f.envelope.allocations[0].consumedQuantity = 5;
+  assert.equal(f.planning.mealAvailability(entry, r).status, "missing");
+});
 
 for (const route of ["inventory", "planning"]) {
   test(`${route}: future meal excludes expired, before-meal and malformed expiry; expiry day is inclusive`, async () => {

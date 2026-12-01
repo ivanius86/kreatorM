@@ -58,11 +58,16 @@ test("pen stays hidden through main opening animation and closes its cover on th
   ui.action("toggle"); assert.equal(addon.hidden, true); assert.equal(addon.dataset.expanded, "false");
 });
 
-test("cover buttons reuse all nine plus tools, preserve selection and expose localized tooltips", async (t) => {
+test("the shortened cover keeps six main tools and a separator, preserves selection and exposes localized tooltips", async (t) => {
   const ui = await uiFixture(t), { plaque, pen } = controls(ui);
   ui.action("open"); await ui.until(() => ui.api.getSnapshot().state === "open");
   const buttons = [...plaque.querySelectorAll('button[data-journal-action="cover-tool"]')];
-  assert.equal(buttons.length, 9); assert.equal(plaque.inert, true);
+  assert.deepEqual(buttons.map((button) => button.dataset.journalTool), ["image", "audio", "video", "symbols", "drawing", "attachment", "separator"]);
+  assert.equal(plaque.querySelector('[data-journal-tool="heading"]'), null);
+  assert.equal(plaque.querySelector('[data-journal-tool="quote"]'), null);
+  assert.equal(plaque.querySelector("svg").getAttribute("preserveAspectRatio"), "none");
+  assert.equal(ui.window.getComputedStyle(ui.q('[data-panel="journal-cover-content"]')).gridTemplateRows, "repeat(3, minmax(0px, 1fr)) minmax(0px, 0.55fr)");
+  assert.equal(plaque.inert, true);
   buttons.forEach((button) => { assert.equal(button.disabled, true); button.click(); });
   assert.equal(ui.api.getSnapshot().mode, "reading");
   ui.action("pen-cover"); assert.equal(ui.api.getSnapshot().mode, "editor");
@@ -71,7 +76,7 @@ test("cover buttons reuse all nine plus tools, preserve selection and expose loc
   ui.input("Selected words"); ui.select(0, 8);
   const view = ui.editor.dom, document = JSON.stringify(ui.editor.state.doc.toJSON()), selection = ui.editor.state.selection.toJSON();
   const button = (tool) => buttons.find((entry) => entry.dataset.journalTool === tool);
-  for (const tool of ["heading", "audio", "video", "symbols", "quote", "drawing", "attachment", "separator"]) {
+  for (const tool of ["audio", "video", "symbols", "drawing", "attachment", "separator"]) {
     const control = button(tool), down = new ui.window.MouseEvent("pointerdown", { bubbles: true, cancelable: true });
     control.dispatchEvent(down); assert.equal(down.defaultPrevented, true);
     control.querySelector("svg").dispatchEvent(new ui.window.MouseEvent("click", { bubbles: true }));
@@ -84,7 +89,9 @@ test("cover buttons reuse all nine plus tools, preserve selection and expose loc
     assert.equal(pen.getAttribute("aria-expanded"), "true");
   }
   let picks = 0; ui.q("#journalImageFiles").click = () => { picks++; };
-  button("image").click(); assert.equal(picks, 1); assert.equal(ui.api.getSnapshot().shell.popover, null);
+  button("image").click(); assert.equal(picks, 0); assert.equal(ui.api.getSnapshot().shell.popover, "image");
+  ui.q('[data-journal-shell-action="photo-choose"]').click(); assert.equal(picks, 1);
+  ui.q('[data-journal-shell-action="close-context"]').click();
   assert.equal(ui.editor.dom, view); assert.equal(JSON.stringify(ui.editor.state.doc.toJSON()), document);
   assert.equal(button("image").getAttribute("aria-label"), "Fotografija");
   assert.equal(ui.q("#journalCoverTip-image").textContent, "Fotografija");
@@ -95,13 +102,18 @@ test("cover buttons reuse all nine plus tools, preserve selection and expose loc
   assert.equal(plaque.inert, true); buttons.forEach((entry) => assert.equal(entry.disabled, true));
 });
 
-test("cover heading and separator modify the canonical document through existing Apply and undo", async (t) => {
+test("upper-toolbar heading and quote remain available while the cover separator keeps existing Apply and undo", async (t) => {
   const ui = await uiFixture(t);
   ui.action("open"); await ui.until(() => ui.api.getSnapshot().state === "open"); ui.action("pen-cover");
   ui.input("A real heading");
   const before = JSON.stringify(ui.editor.state.doc.toJSON());
-  ui.q('[data-journal-content="heading"]').click(); ui.q('[data-journal-shell-action="apply-tool"]').click();
+  ui.q('[data-journal-shell-action="format-style"]').click();
+  ui.q('[data-journal-rich-command="heading"][data-rich-arg="2"]').click();
   assert.equal(ui.editor.state.doc.firstChild.type.name, "heading");
+  ui.q('[data-journal-rich-command="undo"]').click(); assert.equal(JSON.stringify(ui.editor.state.doc.toJSON()), before);
+  ui.q('[data-journal-shell-action="format-more"]').click();
+  ui.q('[data-journal-rich-command="quote"]').click();
+  assert.equal(ui.editor.state.doc.firstChild.type.name, "blockquote");
   ui.q('[data-journal-rich-command="undo"]').click(); assert.equal(JSON.stringify(ui.editor.state.doc.toJSON()), before);
   ui.q('[data-journal-content="separator"]').click(); ui.q('[data-journal-shell-action="apply-tool"]').click();
   assert.ok(ui.editor.state.doc.toJSON().content.some((node) => node.type === "separator"));
@@ -111,7 +123,7 @@ test("cover heading and separator modify the canonical document through existing
 test("Escape clears returned cover icon feedback until a fresh hover without losing keyboard focus", async (t) => {
   const ui = await uiFixture(t);
   ui.action("open"); await ui.until(() => ui.api.getSnapshot().state === "open"); ui.action("pen-cover");
-  const button = ui.q('[data-journal-content="heading"]'), tooltip = ui.q("#journalCoverTip-heading");
+  const button = ui.q('[data-journal-content="symbols"]'), tooltip = ui.q("#journalCoverTip-symbols");
   const document = ui.editor.state.doc, editor = ui.editor.dom;
   button.click();
   ui.q('[data-journal-shell-action="close-context"]').dispatchEvent(new ui.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
@@ -128,7 +140,7 @@ test("Escape clears returned cover icon feedback until a fresh hover without los
   assert.equal(button.hasAttribute("data-feedback-dismissed"), false);
   button.dispatchEvent(new ui.window.Event("pointerleave"));
   assert.equal(ui.window.getComputedStyle(tooltip).visibility, "hidden", "keyboard focus alone must not pin the hover label");
-  button.click(); assert.equal(ui.api.getSnapshot().shell.popover, "heading");
+  button.click(); assert.equal(ui.api.getSnapshot().shell.popover, "symbols");
   assert.equal(ui.editor.state.doc, document); assert.equal(ui.editor.dom, editor);
   assert.equal(ui.api.getSnapshot().mode, "editor");
 });
@@ -141,7 +153,7 @@ test("closing the pen saves before Reading; save failure reopens controls withou
   assert.equal(ui.api.getSnapshot().pendingExit, true); assert.equal(controls(ui).addon.dataset.expanded, "false");
   await ui.until(() => controls(ui).addon.dataset.expanded === "true" && !ui.api.getSnapshot().pendingExit);
   assert.equal(ui.api.getSnapshot().mode, "editor"); assert.equal(ui.editor.state.doc.textContent, "Keep this draft");
-  assert.equal(ui.q('[data-journal-content="heading"]').disabled, false);
+  assert.equal(ui.q('[data-journal-content="image"]').disabled, false);
   fail = false; ui.action("pen-cover"); await ui.until(() => ui.api.getSnapshot().mode === "reading");
   assert.equal(controls(ui).addon.dataset.expanded, "false");
   assert.equal((await ui.stored()).document.flow[0].content[0].text, "Keep this draft");

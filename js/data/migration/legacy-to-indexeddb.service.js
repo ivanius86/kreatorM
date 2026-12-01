@@ -931,6 +931,7 @@
         "shoppingItems",
         "recipeFavoriteIds",
         "intakeEntries",
+        "nutritionGoalHistory",
         "migrations"
       ];
     const metrics = {
@@ -1054,6 +1055,18 @@
     if (kind === "inventory" && Object.prototype.hasOwnProperty.call(envelope, "intakeEntries")) {
       if (!Array.isArray(envelope.intakeEntries)) errors.push("INTAKE_COLLECTION_INVALID");
       else if (envelope.intakeEntries.length) errors.push(...(root.MentorNutritionIntakeValidation?.validateEntries(envelope.intakeEntries) || ["INTAKE_VALIDATOR_UNAVAILABLE"]));
+    }
+    if (kind === "inventory" && Object.prototype.hasOwnProperty.call(envelope, "nutritionGoalHistory")) {
+      if (!Array.isArray(envelope.nutritionGoalHistory)) errors.push("NUTRITION_GOALS_COLLECTION_INVALID");
+      else {
+        const dates = new Set(), ids = new Set();
+        envelope.nutritionGoalHistory.forEach((row) => {
+          const date = row?.effectiveDate, parsed = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+          if (!row?.id || !parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== date
+            || dates.has(date) || ids.has(row.id) || !["energyKcal","protein","carbohydrate","totalFat","fiber"].every((code) => typeof row.goals?.[code] === "number" && Number.isFinite(row.goals[code]) && row.goals[code] > 0)) errors.push("NUTRITION_GOALS_RECORD_INVALID");
+          dates.add(date); ids.add(row?.id);
+        });
+      }
     }
     if (kind === "food") {
       envelope.userFoods.forEach((record) => {

@@ -1,0 +1,44 @@
+/* This decorative plane never transforms or intercepts the application UI. */
+body { isolation: isolate; }
+.journal-background {
+  --journal-library-zoom: 1.2;
+  --journal-library-image: url("../../../assets/journal/backgrounds/sunset-library-study.png?v=20261201-library-image-10");
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.journal-background[hidden] { display: none; }
+.journal-background-scene {
+  position: absolute;
+  inset: 0;
+  background: var(--journal-library-image) center / contain no-repeat;
+  scale: var(--journal-library-responsive-zoom, var(--journal-library-zoom));
+  translate: var(--journal-library-responsive-x, 10px) var(--journal-library-responsive-y, 0px);
+  transform-origin: center;
+  pointer-events: none;
+}
+/* Apply the landscape's paper/green wash only to the opaque library artwork.
+   The clear window keeps showing the original, stationary landscape. */
+.journal-background-scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 246, 224, .46), rgba(35, 54, 39, .34));
+  mask: var(--journal-library-image) center / contain no-repeat;
+}
+.journal-background[data-background-state="entering"] .journal-background-scene,
+.journal-background[data-background-state="leaving"] .journal-background-scene {
+  will-change: transform;
+}
+.journal-background[data-background-state="entering"],
+.journal-background[data-background-state="leaving"] {
+  will-change: filter, opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  .journal-background-scene { transform: none !important; }
+  .journal-background { filter: none !important; }
+}

@@ -126,7 +126,7 @@ function emptyInventory() {
     allocations: [],
     preferences: [],
     stores: [],
-    recipes: [{ id: "recipe-1", ingredients: [{ foodId: "food-1" }] }, { id: "recipe-2", ingredients: [] }],
+    recipes: [{ id: "recipe-1", ingredients: [{ foodId: "food-1" }] }, { id: "recipe-2", archivedAt:"2026-11-11T12:00:00.000Z", ingredients: [] }],
     recipeFavoriteIds: ["recipe-1"],
     mealPlanEntries: [{ id: "meal-1", recipeId: "recipe-1" }],
     intakeEntries: [{
@@ -135,6 +135,7 @@ function emptyInventory() {
       nutritionSnapshot:{ version:1, capturedAt:"2026-01-02T12:00:00.000Z", basisServings:1, recipeUpdatedAt:null,
         values, partialValues:{...values}, known:flags, observed:{...flags}, micronutrients:[] }
     }],
+    nutritionGoalHistory: [{ id:"goal-1", effectiveDate:"2026-01-01", goals:{ energyKcal:2000, protein:50, carbohydrate:260, totalFat:70, fiber:30 }, createdAt:"2026-01-01T00:00:00.000Z", updatedAt:"2026-01-01T00:00:00.000Z" }],
     shoppingItems: [{ id: "shopping-1", foodId: "food-1" }],
     migrations: []
   };

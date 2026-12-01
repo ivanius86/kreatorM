@@ -215,6 +215,7 @@
           mealPlanEntries: [],
           shoppingItems: [],
           intakeEntries: [],
+          nutritionGoalHistory: [],
           migrations: []
         }
       }]

@@ -11,7 +11,8 @@
     inventoryForm: null, inventoryLocationDraft: null,
     recipeFilters: { search:"", mealTypes:[], dietaryPatterns:[], fastingTypes:[], allergenExclusions:[], nutritionTags:[], preparationTime:[], availability:[] }, recipeFilterOpen: null, recipeForm: null,
     recipeServings: {},
-    mealPlanForm: null, intakeForm: null, selectedMealPlanEntry: null, shoppingDrafts: {}, shoppingError: null, notice: null
+    mealPlanForm: null, intakeForm: null, selectedMealPlanEntry: null, shoppingDrafts: {}, shoppingError: null, notice: null,
+    goalDraft: null, goalSaving: false, goalNotice: null
   });
 
   window.MentorNutritionStorage = {

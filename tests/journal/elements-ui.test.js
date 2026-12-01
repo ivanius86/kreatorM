@@ -132,7 +132,7 @@ test("saved separator reloads in Reading with original ID and no automatic conte
 });
 
 test("reading restore/reflow follows a separator anchor instead of a later legal text cursor", async (t) => {
-  const ui = await uiFixture(t, { mobile: true, async seed(c) {
+  const ui = await uiFixture(t, { async seed(c) {
     const pair = await c.repo.ensureDefault({ title: "Journal" });
     const document = rich.toRichDocument(pair.document, { model: c.model });
     document.flow = [{ type: "page_break", attrs: { id: "before-rule" } }, { type: "separator", attrs: { id: "saved-rule" } },
@@ -141,20 +141,20 @@ test("reading restore/reflow follows a separator anchor instead of a later legal
     await c.repo.saveReadingAnchor(pair.journal.id, { nodeId: "saved-rule", offset: 0, affinity: "before" });
   } });
   ui.action("open");
-  const viewport = ui.q(".journal-rich-viewport"), stage = ui.q(".journal-book-stage"); let width = 300;
-  const stride = () => width + 16;
+  const viewport = ui.q(".journal-rich-viewport"), stage = ui.q(".journal-book-stage"); let width = 650;
+  const stride = () => (width + 70) / 2;
   const shift = () => -(Number(/translateX\(([-\d.]+)px\)/.exec(ui.editor.dom.style.transform)?.[1]) || 0);
   Object.defineProperty(viewport, "clientWidth", { get: () => width });
   Object.defineProperty(viewport, "clientHeight", { value: 300 });
   Object.defineProperty(stage, "clientWidth", { value: 1000 });
-  Object.defineProperty(ui.editor.dom, "scrollWidth", { get: () => 3 * stride() - 16 });
+  Object.defineProperty(ui.editor.dom, "scrollWidth", { get: () => 3 * stride() - 70 });
   viewport.getBoundingClientRect = () => ({ left: 100 });
   ui.editor.coordsAtPos = () => ({ left: 100 + 2 * stride() - shift(), right: 100 + 2 * stride() - shift(), top: 0, bottom: 20 });
   ui.q('[data-journal-element="separator"]').getBoundingClientRect = () => ({ left: 100 + stride() - shift(), top: 0 });
   const resize = () => ui.window.__journalResizeCallbacks.forEach((callback) => callback());
-  resize(); await ui.until(() => ui.api.getSnapshot().pages.startPage === 2);
-  width = 340; resize(); await new Promise((resolve) => ui.window.setTimeout(resolve, 30));
-  assert.equal(ui.api.getSnapshot().pages.startPage, 2);
+  resize(); await ui.until(() => ui.api.getSnapshot().pages.columns === 3);
+  width = 690; resize(); await new Promise((resolve) => ui.window.setTimeout(resolve, 30));
+  assert.equal(ui.api.getSnapshot().pages.startPage, 1);
   await ui.api.flushReadingAnchor();
   assert.deepEqual(clone((await ui.stored()).journal.presentation.readingAnchor), { nodeId: "saved-rule", offset: 0, affinity: "before" });
   assert.equal((await ui.stored()).document.revision, 1);

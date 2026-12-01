@@ -489,7 +489,20 @@ function syncResearchWorkspaceDuringSidebarTransition() {
   sidebarResearchSyncFrame = requestAnimationFrame(updateBounds);
 }
 
+let sidebarMotionTimer = null;
+function beginSidebarToggleMotion() {
+  window.clearTimeout(sidebarMotionTimer);
+  document.documentElement.dataset.sidebarMotion = "true";
+  // Commit the starting box before changing state so explicit toggles animate.
+  document.querySelector(".app")?.getBoundingClientRect();
+  sidebarMotionTimer = window.setTimeout(() => {
+    delete document.documentElement.dataset.sidebarMotion;
+    sidebarMotionTimer = null;
+  }, 230);
+}
+
 sidebarCollapseToggle?.addEventListener("click", () => {
+  beginSidebarToggleMotion();
   const nextState = document.documentElement.dataset.sidebarState === "collapsed" ? "expanded" : "collapsed";
   document.documentElement.dataset.sidebarState = nextState;
   updateSidebarToggleLabel();
@@ -722,6 +735,12 @@ async function setView(viewName, options) {
   const appShell = document.querySelector(".app");
   const appTopBefore = appShell ? appShell.getBoundingClientRect().top : null;
 
+  // Navigation commits its final shell before any feature can measure it.
+  // Width animation belongs only to an explicit sidebar collapse/expand.
+  if (document.documentElement) delete document.documentElement.dataset.sidebarMotion;
+  document.body.dataset.activeView = nextView;
+  appShell?.getBoundingClientRect();
+
   Object.keys(appViews).forEach((key) => {
     appViews[key].classList.toggle("hidden", key !== nextView);
   });
@@ -730,7 +749,7 @@ async function setView(viewName, options) {
   plannerTab.classList.toggle("active", showPlanner);
   builderTab.setAttribute("aria-selected", String(showBuilder));
   plannerTab.setAttribute("aria-selected", String(showPlanner));
-  document.body.dataset.activeView = nextView;
+  window.MentorJournalBackground?.setView(nextView);
   if (nextView === "finance") window.Finance?.activateAssetRefresh?.();
   if (nextView === "finance" && !window.__mentorPendingFinanceTab) window.__mentorPendingFinanceTab = "dashboard";
   delete document.body.dataset.lazyError;

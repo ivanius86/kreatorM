@@ -60,6 +60,8 @@
     uncompleteMeal:"Ukloni oznaku pripremljeno za obrok {{meal}}",
     mealUncompleted:"Obrok je vraćen u planirano stanje.",
     micronutrientStatus:{deficit:"Ispod reference",low:"Niže od reference",optimal:"Oko reference",high:"Iznad reference",excessive:"Znatno iznad reference",unknown:"Nema podataka"},
+    micronutrientDailyMet:"Zadovoljava",
+    micronutrientDailyUnmet:"Ne zadovoljava",
     mentorNoData:"Nema dovoljno podataka za dnevnu preporuku.",
     mentorNoDataReason:"Dodaj nutritivno kompletne recepte u plan za izabrani dan.",
     silhouetteAlt:"Nutrition profil korisnika"
@@ -77,6 +79,8 @@
     uncompleteMeal:"Remove the prepared status from meal {{meal}}",
     mealUncompleted:"The meal was returned to planned status.",
     micronutrientStatus:{deficit:"Below reference",low:"Lower than reference",optimal:"Near reference",high:"Above reference",excessive:"Well above reference",unknown:"No data"},
+    micronutrientDailyMet:"Meets daily intake",
+    micronutrientDailyUnmet:"Below daily intake",
     mentorNoData:"There is not enough data for a daily recommendation.",
     mentorNoDataReason:"Add nutritionally complete recipes to the plan for the selected day.",
     silhouetteAlt:"User nutrition profile"
@@ -107,6 +111,18 @@
     calories:"Calories", protein:"Protein", carbohydrates:"Carbohydrates", fat:"Fat", fiber:"Fiber",
     unknown:"No data", noMeals:"No meals planned for this period.", missingRecipe:"Recipe is unavailable"
   };
+  Object.assign(sr.statistics, {
+    goalSettings:"Dnevni ciljevi", goalComparison:"Poređenje sa ciljevima", goalDateHint:"Izmena važi od izabranog datuma; raniji dani zadržavaju svoje ciljeve.",
+    effectiveDate:"Važi od", saveGoals:"Sačuvaj ciljeve", goalsSaved:"Ciljevi su sačuvani.", goalsInvalid:"Unesi današnji ili budući datum i pozitivne vrednosti za svih pet ciljeva.", goalsSaveFailed:"Ciljevi nisu sačuvani. Pokušaj ponovo.",
+    noIntakeShort:"Nema zabeleženog unosa", noPlanShort:"Nema planiranih obroka", incompleteNutrition:"Nepotpuni nutritivni podaci", incompleteDays:"Nisu zabeleženi svi dani",
+    recordedGoalNote:"Poređenje koristi zabeležen unos i cilj koji je važio tog dana.", plannedGoalNote:"Poređenje koristi planirane obroke, ne pojedenu hranu.", loggedDays:"Zabeleženi dani: {{count}} od {{total}}"
+  });
+  Object.assign(en.statistics, {
+    goalSettings:"Daily goals", goalComparison:"Compared with goals", goalDateHint:"Changes apply from the selected date; earlier days keep their goals.",
+    effectiveDate:"Applies from", saveGoals:"Save goals", goalsSaved:"Goals saved.", goalsInvalid:"Enter today or a future date and positive values for all five goals.", goalsSaveFailed:"Goals could not be saved. Please try again.",
+    noIntakeShort:"No recorded intake", noPlanShort:"No planned meals", incompleteNutrition:"Incomplete nutrition data", incompleteDays:"Not every day has recorded intake",
+    recordedGoalNote:"This compares recorded intake with the goal effective on each day.", plannedGoalNote:"This compares planned meals, not food eaten.", loggedDays:"Recorded days: {{count}} of {{total}}"
+  });
   sr.intake = {
     record:"Zabeleži pojedeno", edit:"Izmeni unos", title:"Zabeleži pojedeno", eatenDate:"Datum unosa",
     servings:"Pojedene porcije", inventoryNote:"Evidencija pojedenog ne menja zalihe.",

@@ -80,9 +80,20 @@
     return `<details class="nutrition-row-menu"><summary data-action="inventory-menu-toggle" aria-label="${C.esc(t("actions","Actions"))}">${icons.icon("dots")}</summary><div>${[["consume","consume"],["restock","restock"],["move","move"],["edit","edit"],["remove","remove"]].map(([action,key])=>`<button type="button" data-action="inventory-${action}" data-id="${C.esc(batch.id)}">${C.esc(t(key,key))}</button>`).join("")}</div></details>`;
   }
 
+  function quantityBreakdown(batch, reserved, available) {
+    const total = Number(batch.quantity);
+    const labels = [
+      `${t("total", "Total")}: ${formatQuantity(total, batch.unit)}`,
+      `${t("reserved", "Reserved")}: ${formatQuantity(reserved, batch.unit)}`,
+      `${t("free", "Available")}: ${formatQuantity(available, batch.unit)}`
+    ];
+    const percent = (value) => Number.isFinite(total) && total > 0 ? Math.min(100, Math.max(0, Number(value) / total * 100)) : 0;
+    return `<div class="nutrition-stock-quantity"><strong>${C.esc(labels[0])}</strong><small>${C.esc(labels[1])}</small><small>${C.esc(labels[2])}</small><span class="nutrition-stock-quantity-track" role="img" aria-label="${C.esc(labels.join("; "))}"><i class="nutrition-stock-quantity-reserved" style="width:${percent(reserved)}%"></i><i class="nutrition-stock-quantity-free" style="width:${percent(available)}%"></i></span></div>`;
+  }
+
   function table(state, list) {
     if (!list.length) return `<div class="nutrition-table-empty"><div>${icons.icon("box")}<strong>${C.esc(t("emptyTitle","Inventory is empty"))}</strong><span>${C.esc(t("emptyText","Add your first item."))}</span><button class="nutrition-btn nutrition-btn-primary" type="button" data-action="inventory-add">${C.esc(t("add","Add to inventory"))}</button></div></div>`;
-    return `<div class="nutrition-table-wrap nutrition-inventory-table is-scrollable"><table><thead><tr><th>${C.esc(t("food","Food"))}</th><th>${C.esc(t("location","Location"))}</th><th>${C.esc(t("remaining","Remaining"))}</th><th>${C.esc(t("expiryDate","Expiry date"))}</th><th>${C.esc(t("status","Status"))}</th><th><span class="sr-only">${C.esc(t("actions","Actions"))}</span></th></tr></thead><tbody>${list.map(({batch,food,location,status})=>`<tr class="${state.selectedStock === batch.id ? "selected" : ""}" data-action="inventory-select" data-id="${C.esc(batch.id)}"><td><div class="nutrition-name">${photo(food)}<div><strong>${C.esc(food ? foodName(food) : batch.legacyFoodName || t("orphan","Unlinked food"))}</strong>${!food ? `<small>${C.esc(t("needsLink","Manual linking required"))}</small>` : ""}</div></div></td><td>${C.esc(locationName(location))}</td><td>${C.esc(formatQuantity(batch.quantity,batch.unit))}</td><td>${C.esc(dateValue(batch.expiryDate))}</td><td><span class="nutrition-badge ${statusTone(status)}">${C.esc(statusLabelForBatch(batch,status))}</span></td><td>${actionMenu(batch)}</td></tr>`).join("")}</tbody></table></div>`;
+    return `<div class="nutrition-table-wrap nutrition-inventory-table is-scrollable"><table><thead><tr><th>${C.esc(t("food","Food"))}</th><th>${C.esc(t("location","Location"))}</th><th>${C.esc(t("remaining","Remaining"))}</th><th>${C.esc(t("expiryDate","Expiry date"))}</th><th>${C.esc(t("status","Status"))}</th><th><span class="sr-only">${C.esc(t("actions","Actions"))}</span></th></tr></thead><tbody>${list.map(({batch,food,location,status,reserved,available})=>`<tr class="${state.selectedStock === batch.id ? "selected" : ""}" data-action="inventory-select" data-id="${C.esc(batch.id)}"><td><div class="nutrition-name">${photo(food)}<div><strong>${C.esc(food ? foodName(food) : batch.legacyFoodName || t("orphan","Unlinked food"))}</strong>${!food ? `<small>${C.esc(t("needsLink","Manual linking required"))}</small>` : ""}</div></div></td><td>${C.esc(locationName(location))}</td><td>${quantityBreakdown(batch,reserved,available)}</td><td>${C.esc(dateValue(batch.expiryDate))}</td><td><span class="nutrition-badge ${statusTone(status)}">${C.esc(statusLabelForBatch(batch,status))}</span></td><td>${actionMenu(batch)}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
   function locationPanels(state, source) {
@@ -135,7 +146,8 @@
     window.MentorInventoryRepository.initialize();
     const source = allRows();
     const list = rows(state, source);
-    return `${state.notice ? `<div class="nutrition-notice nutrition-notice-${C.esc(state.notice.type)}" role="status">${C.esc(state.notice.text)}</div>` : ""}${filters(state)}${locationPanels(state,source)}<div class="nutrition-dashboard-grid nutrition-inventory-layout"><div data-panel="inventory-main">${C.panel(t("allFoods","All foods"),table(state,list),"nutrition-inventory-stock-panel")}${expiringPanel(list)}</div><aside data-panel="inventory-details">${C.panel(t("details","Food details"),details(state,list),"nutrition-inventory-overview-panel")}</aside></div>`;
+    const error = state.notice?.type === "error" ? `<div class="nutrition-notice nutrition-notice-error" role="alert">${C.esc(state.notice.text)}</div>` : "";
+    return `${filters(state)}${error}${locationPanels(state,source)}<div class="nutrition-dashboard-grid nutrition-inventory-layout"><div data-panel="inventory-main">${C.panel(t("allFoods","All foods"),table(state,list),"nutrition-inventory-stock-panel")}${expiringPanel(list)}</div><aside data-panel="inventory-details">${C.panel(t("details","Food details"),details(state,list),"nutrition-inventory-overview-panel")}</aside></div>`;
   }
 
   window.MentorNutritionTabs = window.MentorNutritionTabs || {};

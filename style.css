@@ -10441,7 +10441,7 @@ textarea {
 .sidebar-shell {
   position: fixed;
   z-index: 220;
-  left: 0;
+  left: 14px;
   top: 14px;
   width: 220px;
   align-self: start;
@@ -20292,12 +20292,18 @@ html[data-sidebar-state="collapsed"] .sidebar-collapse-arrow-collapse {
 }
 
 .sidebar-shell {
-  transition: width 200ms ease, padding 200ms ease;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-sidebar-motion="true"] .sidebar-shell {
+    transition: width 200ms ease, padding 200ms ease;
+  }
 }
 
 @media (min-width: 761px) {
   .app {
-    transition: width 200ms ease, grid-template-columns 200ms ease;
+    transition: none;
   }
 
   html[data-sidebar-state="collapsed"] .app {
@@ -20316,6 +20322,12 @@ html[data-sidebar-state="collapsed"] .sidebar-collapse-arrow-collapse {
 
   #brainstormingView.research-reference-focus-active {
     transition: left 200ms ease, right 200ms ease;
+  }
+}
+
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  html[data-sidebar-motion="true"] .app {
+    transition: width 200ms ease, grid-template-columns 200ms ease;
   }
 }
 

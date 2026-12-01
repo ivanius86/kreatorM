@@ -16,6 +16,330 @@ user. The separate Research suite has nine failing tests, recorded in that repor
 
 ## Current behavior
 
+The full desktop book keeps its size and centre when opening the left cover.
+The left cover and its menu stay behind the book artwork. The pen stays in front. The cover
+slides fully to the leather edge, including beyond the workspace bounds.
+Above 1100px the desktop spread, toolbar,
+ornaments, text and media share one scale.
+
+At 1100px and below, the open book shows one enlarged page at a time.
+Direct edit and close controls sit above it, along with a full-size
+formatting toolbar and the content chooser when editing. The narrow
+view switches book states without animation. The same editor and journal
+document power both views.
+
+For visual acceptance, open the left cover at full desktop width and check
+that the entire menu is visible and the book stays in place. Narrow the
+window to 390px, turn a page, then edit text and add a photo. Restore
+the window and check the desktop size, centring and saved content.
+
+Changed files for uniform scaling include `book-prototype.css`,
+`editor-shell.css`, `rich-editor.css`, `book-prototype.js`,
+`journal-editor-shell.js`, `journal-rich-editor.js`,
+`journal-placement-controller.js`, `index.html` and `lazyLoader.js`.
+Updated checks are in `responsive-accessory-ui.test.js`, `spread-ui.test.js`,
+`page-selection-ui.test.js`, `elements-ui.test.js`, `placement-ui.test.js` and
+`ui-polish.test.js`.
+
+## Earlier responsive iterations
+
+Left accessories and responsive layout (2026-11-30): the pen and additional
+leather cover remain on the left of the book, retaining their original left
+edge positions. On reduced windows a left column is
+reserved only when the natural book width would leave insufficient room. On
+full desktop (>=1280px) the original artwork size is retained, with the book
+centred in the content area. No accessory reservation reduces desktop artwork;
+the left cover travel is constrained to the available space beside the sidebar.
+The column is calculated independently of the capped stage size, avoiding alternating
+layout decisions on repeated resize. Opening/closing position changes use the
+existing book transition timing, with reduced-motion handling retained.
+
+On narrow screens the artwork fits beside the accessory column. At <=680px,
+the live writing sheet retains the full workspace width and starts below both
+the artwork and the extended cover. Its normal-flow reserve includes the existing
+402px sheet plus the 30px gap. Mobile cover height supports the nine existing
+icons; icon hover labels wrap inside a bounded left alignment. The font bar and
+its ornaments follow the actual book centre on every breakpoint. Toolbar width
+is capped at 90% of the book, so the background and controls cannot protrude
+past its sides. On smaller windows/artwork it uses a 30px compact surface with
+24px controls, narrower selectors and 96px ornaments. The original writing font
+and desktop artwork sizing are unchanged. Controls stay available in the scrollable
+rail; More/T popup options keep their full menu widths and native fields retain
+their keyboard behavior.
+Content forms use normal flow aligned to the right after the composition, so
+they do not cover writing or cause horizontal page overflow.
+
+Resize changes only geometry: the live editor, pen, cover, current tool and
+selection stay mounted. Existing save/undo/media commands are reused. No schema,
+stored data, dependencies, extra timer or frame loop is introduced.
+
+The routine Saved/Saving/Unsaved badge is hidden. Existing load/save/editor errors,
+conflict messages and Retry remain available through the same status element.
+
+Mini manual plan:
+1. Reload, open the book and use the left pen; check the full cover, all nine
+   icons, clasp, upper edit ornament and Pages. The Saved badge should stay absent.
+2. Resize through desktop, tablet and phone widths. Check no horizontal page
+   scrolling, the left accessory column, full-width mobile writing below it,
+   accessible font controls/tooltips and right-aligned content forms.
+3. Write/select text and keep a content tool open while resizing. Check its
+   focus, pen open state, Undo/Redo and saved text after close/reload.
+Physical/blackbox checks remain with the user; code tests use isolated data.
+
+Files for this update: `js/journal/prototype/book-prototype.js`, `book-prototype.css`,
+`editor-shell.css`, `js/journal/services/journal-editor-shell.js`, `index.html`,
+`lazyLoader.js`, `tests/journal/responsive-accessory-ui.test.js`,
+`pen-cover-ui.test.js`, `spread-ui.test.js`, `book-persistence-ui.test.js`
+and this document. Tests include left bounds, mobile sheet geometry, stable
+resize state, ResizeObserver fallback, and hidden success/visible failure/retry.
+Before the side-position correction, **302/302 Journal tests passed**. The
+correction restores the left-side geometry while retaining the responsive
+writing sheet and hidden Saved badge. **43/43** focused left-accessory, layout,
+toolbar and persistence checks passed, plus syntax/diff checks. Browser/physical acceptance was not run
+and remains with the user.
+
+Desktop-size/compact-toolbar correction: **303/303 Journal tests passed**,
+including desktop centring without an artwork width cap, book-bounded toolbar
+geometry and actual compact-menu formatting after resize. Syntax/diff checks
+passed. Manually compare the full desktop book size, then narrow the window and
+check the 30px toolbar, its T/More menus and the unchanged writing area.
+Files for this correction: `js/journal/prototype/book-prototype.css`,
+`editor-shell.css`, `js/journal/services/journal-editor-shell.js`, `index.html`,
+`lazyLoader.js`, `tests/journal/responsive-accessory-ui.test.js`, `spread-ui.test.js`
+and this document.
+
+Top edit ornament (2026-11-30): the initial quill has been replaced with the
+supplied `dizajn iznad.png`, copied unchanged to the existing
+`assets/journal/accessories/golden-quill-edit.png` asset path with a refreshed
+image cache key. An SVG viewBox excludes its transparent margins. The enlarged
+144x64px lotus sits at the centre of the open book, with its tip slightly over
+the upper leather rim. On activation it and the formatting surface move the same
+distance, preserving their relative position throughout the existing 620ms/900ms
+cover easing. The tip dips into the top of the bar instead of floating above it.
+`--journal-toolbar-motion-distance` derives their shared travel from the 60px
+base minus `--journal-symbol-open-offset-y` (currently the user's 9px adjustment,
+giving both a 51px path). This prevents an edit to the open-symbol height from
+desynchronizing the two paths. `--journal-symbol-offset-y` still adjusts the base
+position. Reduced motion disables movement.
+
+The formatting surface slides upward from inside the book. An isolated
+workspace keeps it behind the cover during extraction/return, then promotes it
+above the book for control and dropdown access. Native focus or an opened menu
+during extraction promotes it immediately. Closing removes that promotion
+immediately, keeping the return behind the cover without changing editor state.
+
+The upper Plus/creation group is hidden; the existing left-cover icons still
+open all nine content tools. Its 36px of width is absorbed into the formatting
+surface's side padding so removing Plus does not squeeze the leather panel.
+This joined-motion/Plus update passed **23/23** targeted toolbar/pen checks;
+physical motion and ornament overlap remain a manual visual check.
+
+Tool hover hints now live beside the toolbar in the workspace instead of inside
+its transformed stacking context. Their layer is above the ornament while the
+ornament stays in front of the panel. Hint coordinates are anchored to the
+current tool in workspace space; resize/mode close clears stale hints. The
+tooltip/shared-path correction passed **24/24** targeted toolbar/pen checks,
+including a focused alignment-hint anchoring/layer regression. Manually hover
+Left/Right alignment and compare the hint in front of the ornament; toggle the
+pen rapidly and check that the ornament-to-panel gap remains constant.
+
+Lower support ornament (2026-11-30): `donjisimbol.png` is copied unchanged to
+`assets/journal/accessories/golden-toolbar-support.png`. A cropped SVG viewBox
+aligns its visible gold rail beneath the formatting bar. Its width now matches
+the upper ornament (144px), preserving the source aspect ratio instead of
+stretching across the toolbar. Both use `--journal-toolbar-symbol-width`; only
+the leather skin continues to track the measured toolbar width on resize.
+The support shares the surface's visual states, motion distance,
+620ms/900ms easing and reduced-motion handling. It is a separate, absolute sibling
+at layer -2, permanently behind the book, so the cover conceals its lower pendant.
+The leather skin is now a separate sibling at layer -3, letting the support
+overlap the panel while remaining below the book. Controls, the upper edit
+ornament and tooltips keep their existing front layers. The upper toolbar group
+is raised 8px via `--journal-toolbar-group-offset-y`; the book stays in place.
+The decoration is aria-hidden, has no button,
+action, tab stop, hover effect or pointer events; the upper ornament remains the
+edit toggle. **33/33** focused toolbar, layout and final integration checks passed.
+Manually open/close from the upper symbol, inspect the exposed lower rail and
+book occlusion, then resize and confirm all font controls remain clickable.
+The skin/support layering and 8px lift also passed **33/33** focused checks.
+Panel controls, skin and lower support now slide without any opacity transition:
+they remain fully opaque during extraction and return, with the book providing
+occlusion. Closed visibility is removed after the existing return movement;
+module/book close and reduced motion still hide or settle immediately.
+The slide-only/144px support update passed **15/15** targeted toolbar/pen checks.
+The existing leather font-panel skin remains visible in Reading at its lowered
+position beside the reading ornament. It rises and returns with the shared
+motion instead of remaining parked at the upper Edit position. The formatting
+tools retract and stay inert in Reading. The skin reuses the same
+DOM element and CSS mode handling: no polling, extra timers, frame loops or
+storage work is added. Main-book/module hiding still hides the entire shell.
+
+Files for the lower support: the new PNG, `js/journal/services/journal-editor-shell.js`,
+`js/journal/prototype/editor-shell.css`, `index.html`, `lazyLoader.js`,
+`tests/journal/vintage-toolbar-ui.test.js`, `tests/journal/final-integration.test.js`
+and this document.
+
+The quill is outside the toolbar's inert wrapper, so it can enter Editor from
+Reading and reopen during a pending save. It shares the left pen's intent/save
+flow; both controls remain synchronized. A failed save restores the tools and
+keeps the draft. Closing or Escape from the quill restores focus to that control;
+dropdown and native-field Escape retain priority. SR/EN accessible labels update
+without replacing the button. It hides on main-book closing and module exit.
+
+The top slot grows from the original 56px to 108px to keep the larger raised ornament on-screen. The
+existing responsive height limit still applies, so a height-constrained book
+may become slightly smaller. The toolbar stays approximately 2px above the
+visible leather edge using the artwork's scaled transparent top inset.
+
+Mini manual plan:
+1. Open the book in Reading. Click the centred quill: it should rise above the
+   font bar, reveal tools and enable writing, together with the left accessory.
+2. Close from the upper quill, then reopen from the left pen and close above.
+   Check the 2px bar gap, smooth reversal, keyboard focus, tablet/mobile and
+   reduced motion. Verify toolbar hover labels remain readable near the quill.
+3. Type, close, reload and compare the entry. Check Escape in More and native
+   font fields before Escape on the quill. Physical/browser checks remain manual.
+
+Code verification before the lotus replacement: **298/298 Journal tests passed**.
+For the enlarged lotus/drawer update, **32/32** targeted integration checks
+passed, followed by **14/14** after the final focus/popup layering adjustment.
+Syntax and diff checks passed. The copied image has the same SHA-256 as the
+supplied `dizajn iznad.png`. Physical animation remains a manual check.
+
+Files changed for the top quill: `assets/journal/accessories/golden-quill-edit.png`,
+`js/journal/services/journal-editor-shell.js` (markup),
+`js/journal/prototype/book-prototype.js` (shared toggle/save/focus),
+`js/journal/prototype/editor-shell.css` (placement/motion),
+`js/i18n/journal-book-prototype.js` (labels), `index.html` / `lazyLoader.js`
+(cache versions), `tests/journal/toolbar-pen-ui.test.js` (six integration cases),
+`tests/journal/final-integration.test.js` (local asset manifest), and this document.
+
+Vintage formatting toolbar (2026-11-30): the existing toolbar is now a compact
+40px leather-brown surface with CSS grain, thin gold trim, antique-gold controls
+and visible keyboard focus. T opens Normal/H1/H2/H3; More contains quote, native
+text color, H4/H5/H6 and page break. Font/size, B/I/U, all four alignments, both
+lists and undo/redo remain on the main rail. On narrow screens the rail scrolls
+without clipping the separate dropdowns; Plus and More remain reachable.
+
+Commands, editor shortcuts, page-local guards, native inputs and the existing
+ProseMirror view/history are reused. Dropdown Escape restores its trigger without
+closing the pen; arrow keys navigate options and Tab remains native. Localized
+hover tooltips disappear on pointer exit or activation and do not stick after
+Escape. Saves, locale changes and resize retain the same control/editor nodes.
+
+Only the inner toolbar surface moves upward when editing opens. It shares the
+left cover's 620ms opening / 900ms closing easing. The reading-state surface stays
+mounted for the closing transition but is immediately inert, aria-hidden and
+disabled. Module/book close hides it; reduced motion disables the transition.
+No book artwork, cover motion, sidebar, backgrounds, schema or stored data change.
+
+Code verification: the full Journal run passed **291/291**. After the final
+slow-save synchronization adjustment, **33/33** targeted toolbar/pen/spread
+checks passed, including all eight new toolbar integration cases. Syntax checks
+and `git diff --check` passed. Browser/physical tests were not run; visual
+acceptance remains with the user.
+
+Mini manual plan:
+1. Open the book and click the pen. Check the compact bar rises in sync with the
+   left cover. Close/reopen the pen quickly and check the return is smooth.
+2. Select text, try T, bold, font/size, More color/quote/page break and Undo/Redo.
+   Press Escape in a dropdown: only the dropdown should close and focus returns.
+3. Check gold hover/focus/tooltips, SR/EN, desktop/tablet/mobile, horizontal rail
+   access and popup visibility. Reload a saved formatted entry and compare.
+
+Files changed for this UI update: `js/journal/services/journal-editor-shell.js`
+(stable controls, menus, focus and selection handling),
+`js/journal/prototype/editor-shell.css` (scoped appearance and motion),
+`js/i18n/journal-book-prototype.js` (SR/EN labels), `index.html` and `lazyLoader.js`
+(asset cache versions), `tests/journal/vintage-toolbar-ui.test.js` (new behavior),
+`tests/journal/book-persistence-ui.test.js`, `page-selection-ui.test.js`,
+`spread-ui.test.js`, `browser-check.js` (updated toolbar expectations), and this
+document. The separate browser script was updated but not executed.
+
+Page-local select-all (2026-11-27): Ctrl+A / Cmd+A inside the journal selects
+only the active physical page, including its block media. It cannot expand to
+the other page of a spread or hidden pages on repeated presses. Text boundaries
+use caret affinity on both sides, including a paragraph spanning several pages;
+adjacent paragraph boundaries and manual page breaks are excluded.
+
+Editor navigation now targets the requested column, including Right within the
+same spread, and returns writing focus there when the page has a legal caret.
+Changing the active editing page cancels old insertion/recording contexts and
+closes old tool panels so a late Apply/import cannot target the previous page.
+An empty page does not focus a neighboring paragraph; missing/zero geometry and
+IME consume select-all without falling back to a document-wide selection.
+Native inputs, captions, selects and player controls keep their own shortcuts.
+
+The bounded selection is transient editor state. It supports replacement,
+deletion, clipboard ranges and the existing history/bookmarks, including atom
+edges. It is never stored in document JSON. Selection does not add content or a
+history step; model/schema/IndexedDB and stored media are unchanged. The local
+bundle was rebuilt from the existing pinned dependencies, without new packages.
+
+While a page selection cuts through a paragraph or structural container shared
+with another page, block-level commands that could change its other fragments
+(heading, alignment, lists, quote and section title) are refused. Corresponding
+format buttons/Apply are disabled; inline bold/italic/font/color remain usable.
+This preserves the continuous document and avoids storing page partitions.
+Undo/redo retain the existing document history; no separate per-page history is
+introduced.
+
+Code checks cover shared-paragraph replacement/delete/undo, adjacent paragraphs,
+own/neighbor media, same-spread Right navigation, mobile Cmd+A, repeated shortcut,
+block-format safety, blank/unknown layout, IME, native fields, UTF-16, Reading,
+and stale tool contexts. **284/284 Journal tests passed**, including 12 new
+focused page-selection checks; syntax/diff checks passed. Physical/browser
+verification remains with the user.
+
+Mini manual plan:
+1. Open a populated book, edit on the left page and press Ctrl+A twice; only
+   that page should be selected. Repeat on the right page in the same spread.
+2. Replace or delete the selection; compare the preceding/following text and
+   pictures, then Undo. Include one long paragraph that crosses a page boundary.
+3. Go to the next page and repeat. Open an insertion tool, click another page
+   and confirm the old context closes. Check a blank page and a page with photos.
+4. Ctrl+A in the page-title/caption/font fields must keep native field behavior.
+
+Files changed for this feature: `js/journal/services/journal-rich-editor.js`,
+`journal-editor-shell.js`, `js/journal/prototype/book-prototype.js`,
+`js/journal/richtext/page-selection.js`, `index.js`,
+`js/vendor/journal-richtext.bundle.js`, `tests/journal/page-selection-ui.test.js`,
+`index.html`, `lazyLoader.js` and this document.
+
+Book sizing and responsive update (2026-11-27): closed/open artwork targets
+120% of the previous width and height, retaining its aspect ratio. Desktop and
+tablet fit limits keep the stage inside the space beside the actual sidebar
+and below the toolbar; narrow screens retain full-width art and the existing
+single sheet below it. Growth is capped where there is insufficient room, so
+mobile does not acquire horizontal scrolling to force a 120% width.
+
+Default text, headings, page numbers/controls, symbol glyphs, pen and auxiliary
+cover use the previous open-book reference size, independently of enlarged
+stage dimensions. Existing explicit text formatting remains untouched. The
+pen and auxiliary cover keep a shared vertical center beside the enlarged
+book; their hitarea/offset calculations use their preserved dimensions.
+Toolbar/dropdown sizes and sidebar spacing are unchanged. The clasp tooltip
+is right-aligned to stay inside the screen.
+
+Window-height-only changes refresh the fit limit, and reference typography
+changes explicitly remeasure pagination even when viewport-box dimensions
+stay constant. The existing editor DOM, reading anchor and stored placements
+are reused; no migration, content rewrite or new data fields are introduced.
+
+Verification: **59/59 focused layout, cover, transition, UI-polish and placement
+checks passed**, plus JavaScript syntax and diff checks. New regression checks
+cover unchanged font/accessory sizes across 20% stage growth, centering at
+desktop/tablet/mobile viewport sizes, height-only resize and pagination refresh.
+Physical/browser verification remains with the user. Mini manual plan: refresh,
+check desktop with sidebar expanded/collapsed, tablet portrait/landscape and a
+390px phone viewport; inspect book centering, unchanged font/pen/cover sizes,
+Pages/format tools and image placement after resizing.
+
+Files changed: `js/journal/prototype/book-prototype.css`, `editor-shell.css`,
+`rich-editor.css`, `book-prototype.js`,
+`js/journal/services/journal-editor-shell.js`, `tests/journal/spread-ui.test.js`,
+`index.html`, `lazyLoader.js` and this document.
+
 Footer removal (2026-11-25): the normal bottom controls are hidden and inert in
 every mode, including Open/Close, Edit/Done, Stop and Download text. Existing
 compatibility handlers remain internal. Open by clicking the closed book, close

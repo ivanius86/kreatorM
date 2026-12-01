@@ -129,24 +129,25 @@
   }
   // CSS photo aperture, rotated about the whole group's center. The photo must
   // stay on its own page; only its surrounding decoration may bleed by 20 CSS px.
-  function photoEnvelope(rect, rotation, pageWidth, pageHeight) {
+  function photoEnvelope(rect, rotation, pageWidth, pageHeight, frame) {
     validateRect(rect, { allowOverflow: true });
     requireValue([rotation, pageWidth, pageHeight].every(Number.isFinite) && Math.abs(rotation) <= 180 && pageWidth > 0 && pageHeight > 0, "Photo page geometry is invalid.");
     const angle = rotation * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
     const width = rect.width * pageWidth, height = rect.height * pageHeight;
-    const dx = (PHOTO_WINDOW.x + PHOTO_WINDOW.width / 2 - .5) * width;
-    const dy = (PHOTO_WINDOW.y + PHOTO_WINDOW.height / 2 - .5) * height;
-    const frameDx = (PHOTO_FRAME.x + PHOTO_FRAME.width / 2 - .5) * width;
-    const frameDy = (PHOTO_FRAME.y + PHOTO_FRAME.height / 2 - .5) * height;
-    return { frameX: (Math.abs(c) * PHOTO_FRAME.width * width + Math.abs(s) * PHOTO_FRAME.height * height) / 2,
-      frameY: (Math.abs(s) * PHOTO_FRAME.width * width + Math.abs(c) * PHOTO_FRAME.height * height) / 2,
+    const aperture = frame?.window || PHOTO_WINDOW, bounds = frame?.bounds || PHOTO_FRAME;
+    const dx = (aperture.x + aperture.width / 2 - .5) * width;
+    const dy = (aperture.y + aperture.height / 2 - .5) * height;
+    const frameDx = (bounds.x + bounds.width / 2 - .5) * width;
+    const frameDy = (bounds.y + bounds.height / 2 - .5) * height;
+    return { frameX: (Math.abs(c) * bounds.width * width + Math.abs(s) * bounds.height * height) / 2,
+      frameY: (Math.abs(s) * bounds.width * width + Math.abs(c) * bounds.height * height) / 2,
       frameOffsetX: c * frameDx - s * frameDy, frameOffsetY: s * frameDx + c * frameDy,
-      photoX: (Math.abs(c) * PHOTO_WINDOW.width * width + Math.abs(s) * PHOTO_WINDOW.height * height) / 2,
-      photoY: (Math.abs(s) * PHOTO_WINDOW.width * width + Math.abs(c) * PHOTO_WINDOW.height * height) / 2,
+      photoX: (Math.abs(c) * aperture.width * width + Math.abs(s) * aperture.height * height) / 2,
+      photoY: (Math.abs(s) * aperture.width * width + Math.abs(c) * aperture.height * height) / 2,
       offsetX: c * dx - s * dy, offsetY: s * dx + c * dy };
   }
-  function fitPhoto(rect, rotation, pageWidth, pageHeight) {
-    const box = photoEnvelope(rect, rotation, pageWidth, pageHeight), bleed = 20, epsilon = 1e-8;
+  function fitPhoto(rect, rotation, pageWidth, pageHeight, frame) {
+    const box = photoEnvelope(rect, rotation, pageWidth, pageHeight, frame), bleed = 20, epsilon = 1e-8;
     const bounds = (scale) => ({
       minX: Math.max((box.photoX - box.offsetX) * scale, (box.frameX - box.frameOffsetX) * scale - bleed),
       maxX: Math.min(pageWidth - (box.photoX + box.offsetX) * scale, pageWidth + bleed - (box.frameX + box.frameOffsetX) * scale),

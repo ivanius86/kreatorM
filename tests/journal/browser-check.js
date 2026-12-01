@@ -92,6 +92,20 @@ async function main() {
   await evaluate("setView('journal')");
   await ready();
   assert.equal((await state()).state, "closed");
+  for (let cycle = 0; cycle < 2; cycle++) {
+    const drift = await evaluate(`(async () => {
+      const book = document.querySelector('.journal-book-stage');
+      const center = () => { const bounds = book.getBoundingClientRect(); return bounds.left + bounds.width / 2; };
+      const initial = center(), started = performance.now(); let maximum = 0;
+      document.getElementById('sidebarCollapseToggle').click();
+      while (performance.now() - started < 550) {
+        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        maximum = Math.max(maximum, Math.abs(center() - initial));
+      }
+      return maximum;
+    })()`);
+    assert.ok(drift < 1, "The closed book must keep its manual offset throughout sidebar animation");
+  }
   const closedWidth = await evaluate("document.querySelector('.journal-book-stage').getBoundingClientRect().width");
   await action("open");
   await wait("MentorJournalBookPrototype.getSnapshot().state === 'open'");
@@ -102,6 +116,23 @@ async function main() {
   assert.ok(bounds.width > closedWidth);
   await action("edit");
   assert.deepEqual(await evaluate("document.querySelector('.journal-book-stage').getBoundingClientRect().toJSON()"), bounds);
+  await sleep(750);
+  const symbolSelector = '[data-journal-action="toolbar-pen"]';
+  await evaluate("setView('nutrition')");
+  await sleep(750);
+  const restoredSymbolTransforms = await evaluate(`(async () => {
+    await setView('journal');
+    const transforms = [];
+    for (let frame = 0; frame < 6; frame++) {
+      await new Promise(requestAnimationFrame);
+      transforms.push(getComputedStyle(document.querySelector('${symbolSelector}')).transform);
+    }
+    return transforms;
+  })()`);
+  assert.equal((await state()).mode, "reading");
+  assert.equal(await evaluate(`document.querySelector('${symbolSelector}').dataset.expanded`), "false");
+  assert.ok(restoredSymbolTransforms.every((transform) => transform === restoredSymbolTransforms[0]), "Returning to the open Journal must leave the editing symbol closed without replaying its motion");
+  await action("edit");
   await evaluate("window.prototypeField = document.querySelector('.journal-rich-content'); prototypeField.focus()");
   await cdp("Input.insertText", { text: "Danas pišem. Čćžšđ 😀" });
   await wait("MentorJournalBookPrototype.getSnapshot().hasText && MentorJournalBookPrototype.getSnapshot().persistence.dirty");
@@ -126,7 +157,7 @@ async function main() {
   await click('[data-journal-shell-action="close-context"]');
   assert.equal((await state()).mode, "editor");
   await evaluate("MentorI18n.setLanguage('en')");
-  assert.equal(await evaluate("document.querySelector('[data-journal-rich-command=bold]').title"), "Bold");
+  assert.equal(await evaluate("document.querySelector('[data-journal-rich-command=bold]').getAttribute('aria-label')"), "Bold");
   await evaluate("prototypeField.focus(); getSelection().collapseToEnd()");
   await cdp("Input.insertText", { text: "\n" + Array.from({ length: 70 }, (_, i) => "Red " + (i + 1) + ": Čćžšđ 😀 long document.").join("\n") });
   await wait("MentorJournalBookPrototype.getSnapshot().pages.count > 1");
@@ -154,7 +185,8 @@ async function main() {
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await sleep(100);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true, "no horizontal overflow at " + width);
-    assert.equal(await evaluate("(() => {const r=document.querySelector('.journal-book-stage').getBoundingClientRect();return Math.abs(r.width/r.height-1280/850)<.01})()"), true);
+    const bookAspect = width <= 1100 ? 1280 / 1700 : 1280 / 850;
+    assert.equal(await evaluate(`(() => {const r=document.querySelector('.journal-book-stage').getBoundingClientRect();return Math.abs(r.width/r.height-${bookAspect})<.01})()`), true);
   }
   await screenshot("journal-rich-mobile.png");
   await cdp("Network.setBlockedURLs", { urls: ["*assets/journal/book-prototype/knjigice/closed.png"] });

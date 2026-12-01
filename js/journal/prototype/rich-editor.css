@@ -1,9 +1,25 @@
+@font-face {
+  font-family: "Journal Cormorant Garamond";
+  src: url("../../../assets/fonts/cormorant-garamond/CormorantGaramond-variable.ttf?v=20261201-heading-17") format("truetype");
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+#journalBookPrototype :is(.journal-rich-viewport, .journal-placement-layer) {
+  position: absolute; left: 14%; top: var(--journal-content-top, max(8.5%, calc(4% + 32px))); height: var(--journal-content-height, auto); bottom: max(21%, calc(19.5% + 22px)); width: var(--journal-content-width, 71%);
+}
+/* Flow content and positioned elements share the same live page coordinates,
+   including while the book's width changes during opening and closing. */
 #journalBookPrototype .journal-rich-viewport {
-  position: absolute; left: 14%; top: max(14%, calc(5.5% + 48px)); bottom: max(21%, calc(19.5% + 22px)); width: 71%;
   overflow: hidden; overflow: clip; pointer-events: auto;
   overscroll-behavior: contain; overflow-anchor: none;
 }
 #journalBookPrototype .journal-rich-mount { width: 100%; height: 100%; }
+#journalBookPrototype [data-journal-layout="direct"] :is(.journal-rich-viewport, .journal-placement-layer) {
+  left: 28%; right: auto; bottom: auto; width: var(--journal-content-page-width, 64%);
+}
+#journalBookPrototype [data-journal-layout="direct"] [data-mobile-page="right"] :is(.journal-rich-viewport, .journal-placement-layer) { left: 6%; }
 #journalBookPrototype .journal-recovery { box-sizing: border-box; width: min(760px, 100%); margin: 8px auto; padding: 10px; border: 1px solid #99774466; border-radius: 7px; background: #fff8e9; color: #594027; font: 12px/1.5 var(--font-sans); }
 #journalBookPrototype .journal-recovery p { margin: 3px 0; }
 #journalBookPrototype .journal-recovery label, #journalBookPrototype .journal-recovery small { display: block; margin-block: 4px; }
@@ -17,7 +33,7 @@
 #journalBookPrototype .journal-media-anchor[data-placement="free"] { height: 1px; min-height: 1px; width: 100%; margin: 0; padding: 0; }
 #journalBookPrototype .journal-media-anchor[data-placement="free"][data-reserve-flow="true"] { height: auto; min-height: 0; }
 #journalBookPrototype .journal-photo-spacer { visibility: hidden; pointer-events: none; }
-#journalBookPrototype .journal-placement-layer { position: absolute; inset: 0; pointer-events: none; isolation: isolate; }
+#journalBookPrototype .journal-placement-layer { pointer-events: none; isolation: isolate; }
 #journalBookPrototype :is(.journal-placement-media-plane, .journal-placement-controls-plane) { position: absolute; inset: 0; pointer-events: none; }
 #journalBookPrototype .journal-placement-media-plane { z-index: 0; }
 #journalBookPrototype .journal-placement-controls-plane { z-index: 1; }
@@ -27,7 +43,7 @@
 #journalBookPrototype .journal-placement-guides::after { top: 50%; left: 0; width: 100%; border-top: 1px dashed #9c743788; }
 #journalBookPrototype .journal-positioned-media { position: absolute; box-sizing: border-box; pointer-events: auto; }
 #journalBookPrototype .journal-positioned-media > :is(.journal-flow-image, .journal-flow-symbol, .journal-flow-av) { width: 100%; height: 100%; margin: 0; }
-#journalBookPrototype .journal-positioned-media > .journal-flow-symbol { display: grid; place-items: center; line-height: 1; font-size: clamp(24px, 5cqw, 80px); }
+#journalBookPrototype .journal-positioned-media > .journal-flow-symbol { display: grid; place-items: center; line-height: 1; font-size: var(--journal-symbol-size, clamp(24px, 5cqw, 80px)); }
 #journalBookPrototype .journal-position-select { position: absolute; bottom: 2px; right: 3px; max-width: calc(100% - 6px); padding: 2px 5px; border: 1px solid #99774455; border-radius: 4px; background: #fff8e9; color: #594027; font: 11px/1.3 var(--font-sans); cursor: pointer; }
 #journalBookPrototype .journal-placement-frame { position: absolute; z-index: 1; box-sizing: border-box; border: 1px solid #9c7437; pointer-events: none; }
 #journalBookPrototype .journal-placement-frame button { position: absolute; box-sizing: border-box; width: 24px; height: 24px; min-height: 0; padding: 0; pointer-events: auto; touch-action: none; user-select: none; border: 1px solid #9c7437; border-radius: 4px; background: #fff8e9; color: #594027; }
@@ -69,7 +85,7 @@
   column-count: 2; column-fill: auto; column-gap: 0;
   white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
   color: #4a2c16; background: transparent; outline: none; border: 0;
-  font: clamp(14px, 1.65cqw, 24px)/1.65 Georgia, "Times New Roman", serif;
+  font: var(--journal-text-size, clamp(14px, 1.65cqw, 24px))/1.65 Georgia, "Times New Roman", serif;
   caret-color: #4a2c16; font-variant-ligatures: none;
 }
 #journalBookPrototype .journal-rich-content p,
@@ -79,9 +95,28 @@
 #journalBookPrototype .journal-rich-content h4,
 #journalBookPrototype .journal-rich-content h5,
 #journalBookPrototype .journal-rich-content h6 { margin: 0 0 .35em; padding: 0 4px; overflow-wrap: anywhere; }
-#journalBookPrototype .journal-rich-content h1 { font-size: 1.55em; line-height: 1.25; }
-#journalBookPrototype .journal-rich-content h2 { font-size: 1.35em; line-height: 1.3; }
-#journalBookPrototype .journal-rich-content h3 { font-size: 1.2em; line-height: 1.35; }
+/* Logical page pixels are scaled with the book, independently of viewport width.
+   Keep semantic headings in flow; explicit inline text formatting still wins. */
+#journalBookPrototype .journal-rich-content :is(h1, h2, h3) {
+  box-sizing: border-box; max-width: 100%; min-width: 0;
+  break-inside: avoid-column; break-after: avoid-column;
+}
+#journalBookPrototype .journal-rich-content h1 {
+  font-family: "Journal Cormorant Garamond", Georgia, "Times New Roman", serif;
+  font-size: 26px; font-weight: 700; line-height: 1.18; letter-spacing: .035em;
+  margin: .7em 0 .45em;
+}
+#journalBookPrototype .journal-rich-content h2 {
+  font-family: "Journal Cormorant Garamond", Georgia, "Times New Roman", serif;
+  font-size: 21px; font-weight: 600; line-height: 1.25; letter-spacing: .015em;
+  margin: .8em 0 .4em;
+}
+#journalBookPrototype .journal-rich-content h3 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 18px; font-weight: 700; line-height: 1.35;
+  margin: .8em 0 .35em;
+}
+#journalBookPrototype .journal-rich-content :is(h1, h2, h3):first-child { margin-top: 0; }
 #journalBookPrototype .journal-rich-content h4,
 #journalBookPrototype .journal-rich-content h5,
 #journalBookPrototype .journal-rich-content h6 { font-size: 1.1em; line-height: 1.4; }
@@ -104,12 +139,17 @@
   height: auto; aspect-ratio: 3 / 2; max-height: var(--journal-image-block-height, 220px);
 }
 #journalBookPrototype .journal-positioned-media > .journal-flow-image { max-height: none; aspect-ratio: auto; }
+#journalBookPrototype .journal-media-anchor[data-placement="flow"] > .journal-flow-image[data-frame-key]:not([data-frame-key="vintage-tape"]),
+#journalBookPrototype .journal-photo-spacer[data-frame-key]:not([data-frame-key="vintage-tape"]) {
+  width: min(100%, calc(var(--journal-image-block-height, 220px) * var(--journal-frame-aspect, 1.333333)));
+  aspect-ratio: var(--journal-frame-aspect, 1.333333);
+}
 #journalBookPrototype .journal-photo { position: absolute; inset: 0; pointer-events: none; }
-#journalBookPrototype .journal-photo > .journal-photo-image {
+#journalBookPrototype .journal-photo > :is(.journal-photo-image, .journal-photo-preview-image) {
   position: absolute; left: var(--journal-photo-x, 14.5%); top: var(--journal-photo-y, 13.5%); width: var(--journal-photo-width, 70%); height: var(--journal-photo-height, 68.5%);
   object-fit: cover; border-radius: 2%;
 }
-#journalBookPrototype .journal-photo > .journal-photo-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+#journalBookPrototype .journal-photo > :is(.journal-photo-frame, .journal-photo-preview-frame) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
 #journalBookPrototype .journal-photo[data-frame-error="true"] > .journal-photo-image { object-fit: contain; }
 #journalBookPrototype .journal-flow-image figcaption { position: absolute; bottom: 5%; left: 16%; width: 68%; z-index: 1; }
 #journalBookPrototype .journal-photo-tools {
@@ -156,11 +196,6 @@
 #journalBookPrototype .ProseMirror-hideselection { caret-color: transparent; }
 #journalBookPrototype .journal-shell-format button[aria-pressed="true"] { border-color: #9c7437; background: #ead7b1; }
 #journalBookPrototype .journal-shell-format input[type="color"] { width: 32px; min-width: 32px; height: 32px; padding: 2px; border: 1px solid #99774445; background: #fff8e9ed; border-radius: 7px; }
-@media (max-width: 680px) {
-  #journalBookPrototype .journal-recovery select { font-size: 16px; }
-  #journalBookPrototype .journal-rich-viewport { left: 20px; right: 20px; top: 64px; bottom: 38px; width: auto; height: auto; }
-  #journalBookPrototype .journal-rich-content { column-count: 1; font-size: 17px; }
-}
 @media (pointer: coarse) {
   #journalBookPrototype .journal-recovery button { min-height: 44px; }
 }

@@ -12,14 +12,17 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="style.css?v=20261029-floating-01" />
+  <link rel="stylesheet" href="style.css?v=20261201-shell-instant-entry-15" />
   <link rel="stylesheet" href="research-icons.css" />
   <link rel="stylesheet" href="research-organizer.css?v=20261016-custom-focus-01" />
   <link rel="stylesheet" href="research-sticker-designer.css?v=20261021-header-colors-10" />
   <link rel="stylesheet" href="mentor-chat.css?v=20261030-history-controls-01" />
-  <link rel="stylesheet" href="js/journal/prototype/book-prototype.css?v=20261125-journal-no-footer-01" />
-  <link rel="stylesheet" href="js/journal/prototype/editor-shell.css?v=20261125-journal-no-footer-01" />
-  <link rel="stylesheet" href="js/journal/prototype/rich-editor.css?v=20261119-journal-photo-visible-size-01" />
+  <link rel="stylesheet" href="js/journal/prototype/book-prototype.css?v=20261201-journal-cover-padding-20" />
+  <link rel="stylesheet" href="js/journal/prototype/editor-shell.css?v=20261201-journal-floating-photo-23" />
+  <link rel="stylesheet" href="js/journal/prototype/photo-window.css?v=20261201-photo-window-controls-25" />
+  <link rel="preload" href="assets/fonts/cormorant-garamond/CormorantGaramond-variable.ttf?v=20261201-heading-17" as="font" type="font/ttf" crossorigin />
+  <link rel="stylesheet" href="js/journal/prototype/rich-editor.css?v=20261201-journal-stable-photo-layer-22" />
+  <link rel="stylesheet" href="js/journal/prototype/journal-background.css?v=20261201-journal-close-fluid-14" />
   <script>
     try {
       document.documentElement.dataset.sidebarState = localStorage.getItem("mentor.sidebar.state") === "collapsed" ? "collapsed" : "expanded";
@@ -1342,11 +1345,12 @@
   <script src="js/data/migration/migration-status.constants.js"></script>
   <script src="js/data/database/schema-v1.js"></script>
   <script src="js/data/database/schema-v2.js"></script>
-  <script src="js/journal/data/journal-placement.js?v=20261119-journal-photo-visible-size-01"></script>
+  <script src="js/journal/data/journal-placement.js?v=20261201-photo-frame-picker-21"></script>
   <script src="js/journal/data/journal-attachment-policy.js?v=20261119-journal-phase12-01"></script>
-  <script src="js/journal/data/journal-media-policy.js?v=20261119-journal-phase12-01"></script>
+  <script src="js/journal/data/journal-photo-frames.js?v=20261201-photo-frame-picker-21"></script>
+  <script src="js/journal/data/journal-media-policy.js?v=20261201-photo-frame-picker-21"></script>
   <script src="js/journal/data/journal-av-policy.js?v=20261119-journal-phase12-01"></script>
-  <script src="js/journal/data/journal.model.js?v=20261119-journal-photo-visible-size-01"></script>
+  <script src="js/journal/data/journal.model.js?v=20261201-photo-frame-picker-21"></script>
   <script src="js/data/database/kreatorm.database.js"></script>
   <script src="js/data/database/transaction.helper.js"></script>
   <script src="js/data/adapters/dexie.adapter.js"></script>
@@ -1400,8 +1404,9 @@
   <script src="js/i18n/mentor-actions.js?v=20261030-catalog-recipes-02"></script>
   <script src="js/i18n/mentor-foods.js?v=20261030-usda-first-01"></script>
   <script src="js/i18n/provider.js"></script>
-  <script src="lazyLoader.js?v=20261125-journal-no-footer-01"></script>
-  <script src="script.js?v=20261118-journal-fit-01"></script>
+  <script src="lazyLoader.js?v=20261201-photo-form-persistent-27"></script>
+  <script src="js/journal/services/journal-background.js?v=20261201-journal-exit-fast-15"></script>
+  <script src="script.js?v=20261201-shell-instant-entry-15"></script>
   <script src="js/mentor/mentor-protocol.js?v=20261030-catalog-recipes-02"></script>
   <script src="js/mentor/mentor-conversations.repository.js?v=20261030-catalog-recipes-02"></script>
   <script src="js/mentor/mentor-goal-proposals.js?v=20261023-01"></script>

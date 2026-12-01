@@ -36,6 +36,10 @@ async function setup(t, kind = "symbols", free = true) {
     const input = ui.q(kind === "image" ? "#journalImageFiles" : "#journalAVFile");
     Object.defineProperty(input, "files", { configurable: true, value: [kind === "image" ? image.blob() : kind === "audio" ? av.wav() : av.video()] });
     input.dispatchEvent(new ui.window.Event("change", { bubbles: true }));
+    if (kind === "image") {
+      const insert = ui.q('[data-journal-shell-action="photo-insert"]');
+      await ui.until(() => !insert.disabled); insert.click();
+    }
   }
   await ui.until(() => find(ui));
   if (kind !== "symbols") await ui.until(() => ui.q(kind === "image" ? ".journal-flow-image img" : `.journal-flow-av ${kind}`).hasAttribute("src"));
@@ -93,6 +97,21 @@ test("direct drag of a new photo previews without writing, clicks do not move it
   assert.equal(ui.q(".journal-photo-image").src, src);
   ui.richEditor.execute("undo"); assert.deepEqual(clone(ui.editor.state.doc.toJSON()), before);
   ui.richEditor.execute("redo"); assert.deepEqual(clone(ui.editor.state.doc.toJSON()), after);
+});
+
+test("dragging a scaled photo uses the displayed distance and saves its normalized placement", async (t) => {
+  const ui = await setup(t, "image"), photo = ui.q(".journal-photo");
+  ui.richEditor.getScale = () => .5;
+  const before = find(ui).node.attrs.placement.rect;
+  pointer(ui, photo, "pointerdown");
+  pointer(ui, ui.window.document, "pointermove", 100, 115);
+  pointer(ui, ui.window.document, "pointerup", 100, 115);
+  const after = find(ui).node.attrs.placement.rect;
+  assert.ok(Math.abs(after.y - before.y - .1) < 1e-7);
+  assert.equal(after.width, before.width);
+  await ui.api.flushSave();
+  ui.richEditor.execute("undo");
+  assert.deepEqual(clone(find(ui).node.attrs.placement.rect), clone(before));
 });
 
 for (const reason of ["escape", "pointercancel", "lostpointercapture", "mode"]) test(`direct flow-photo drag cancels on ${reason} without a placement write or detached photo`, async (t) => {

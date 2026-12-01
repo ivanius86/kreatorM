@@ -6,6 +6,12 @@
   const t = (key, fallback, params) => C.t(`planning.${key}`, fallback, params);
   const foodName = (food) => window.MentorNutritionInventoryFormUI.foodName(food);
   const mealTypes = ["breakfast", "lunch", "dinner", "snack"];
+  const mealWindows = {
+    breakfast:{ start:5 * 60, end:12 * 60 },
+    lunch:{ start:12 * 60, end:15 * 60 },
+    snack:{ start:15 * 60, end:18 * 60 },
+    dinner:{ start:18 * 60, end:24 * 60 }
+  };
   const calendarSegments = [
     { key:"morning", start:"05:00", end:"11:59", label:"morningSegment", fallback:"Jutarnji", mealTypes:["breakfast"], defaultMealType:"breakfast" },
     { key:"daytime", start:"12:00", end:"17:59", label:"daySegment", fallback:"Dnevni", mealTypes:["lunch", "snack"], defaultMealType:"lunch" },
@@ -27,6 +33,28 @@
       date.setDate(monday.getDate() + index);
       return date;
     });
+  }
+
+  function currentOrNextMeal(entries, now = new Date()) {
+    const today = iso(now), minute = now.getHours() * 60 + now.getMinutes();
+    const ordered = (entries || []).filter((entry) => mealWindows[entry.mealType] && /^\d{4}-\d{2}-\d{2}$/.test(entry.plannedDate || ""))
+      .sort((a, b) => a.plannedDate.localeCompare(b.plannedDate)
+        || mealWindows[a.mealType].start - mealWindows[b.mealType].start
+        || Number(a.displayOrder || 0) - Number(b.displayOrder || 0)
+        || String(a.createdAt || a.id).localeCompare(String(b.createdAt || b.id)));
+    return ordered.find((entry) => entry.plannedDate === today && mealWindows[entry.mealType].start <= minute && minute < mealWindows[entry.mealType].end)
+      || ordered.find((entry) => entry.plannedDate > today || entry.plannedDate === today && mealWindows[entry.mealType].start > minute)
+      || null;
+  }
+
+  function weekOffsetForDate(dateKey, now = new Date()) {
+    const target = new Date(`${dateKey}T12:00:00`);
+    if (!Number.isFinite(target.getTime())) return 0;
+    const currentMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+    currentMonday.setDate(currentMonday.getDate() - (currentMonday.getDay() + 6) % 7);
+    target.setDate(target.getDate() - (target.getDay() + 6) % 7);
+    return Math.round((Date.UTC(target.getFullYear(), target.getMonth(), target.getDate())
+      - Date.UTC(currentMonday.getFullYear(), currentMonday.getMonth(), currentMonday.getDate())) / (7 * 86400000));
   }
 
   function number(value, digits = 0) {
@@ -61,16 +89,13 @@
     </div>`;
   }
 
-  function availability(entry, allocations) {
-    const rows = allocations.filter((row) => row.mealPlanEntryId === entry.id && !["released", "skipped"].includes(row.status));
-    const foods = new Set(rows.map((row) => row.foodId));
-    const missingFoods = new Set(rows.filter((row) => ["missing", "partially_reserved"].includes(row.status) && Number(row.requiredQuantity) > Number(row.reservedQuantity)).map((row) => row.foodId));
-    const availableFoods = new Set(rows.filter((row) => Number(row.reservedQuantity) > 0 || row.status === "consumed").map((row) => row.foodId));
-    const status = !rows.length || missingFoods.size === 0 ? "available" : availableFoods.size ? "partial" : "missing";
-    return { rows, total:foods.size, available:availableFoods.size, missing:missingFoods.size, status };
+  function availability(entry, allocations, recipe) {
+    return window.MentorPlanningService?.mealAvailability?.(entry, recipe, allocations)
+      || { rows:[], total:0, available:0, missing:0, status:"unknown" };
   }
 
   function availabilityLabel(value) {
+    if (value.status === "unknown") return t("availabilityUnknown", "Availability not checked");
     return value.status === "available"
       ? t("availabilityAvailable", "Available")
       : value.status === "partial"
@@ -80,12 +105,13 @@
 
   function mealCard(entry, recipe, dayIndex, selectedId, allocations, segment) {
     const nutrition = selectors().recipeNutrition(recipe, entry.servings);
-    const stock = availability(entry, allocations);
-    return `<button type="button" class="nutrition-plan-meal ${selectedId === entry.id ? "selected" : ""}" draggable="true" data-plan-meal-entry-id="${C.esc(entry.id)}" data-plan-meal-date="${C.esc(entry.plannedDate)}" data-plan-meal-segment="${segment}" data-action="meal-select" data-id="${C.esc(entry.id)}" data-day="${dayIndex}" aria-pressed="${selectedId === entry.id}" title="${C.esc(t(entry.mealType, entry.mealType))}">
+    const stock = availability(entry, allocations, recipe);
+    const statusIcon = stock.status === "available" ? "circle-check" : stock.status === "unknown" ? "circle-help" : "circle-alert";
+    return `<div class="nutrition-plan-meal-row"><button type="button" class="nutrition-plan-meal nutrition-plan-meal-${stock.status} ${selectedId === entry.id ? "selected" : ""}" draggable="true" data-plan-meal-entry-id="${C.esc(entry.id)}" data-plan-meal-date="${C.esc(entry.plannedDate)}" data-plan-meal-segment="${segment}" data-action="meal-select" data-id="${C.esc(entry.id)}" data-day="${dayIndex}" aria-pressed="${selectedId === entry.id}" title="${C.esc(t(entry.mealType, entry.mealType))}">
       <span class="nutrition-plan-meal-image">${recipeImage(recipe)}</span>
       <span class="nutrition-plan-meal-copy"><strong>${C.esc(recipe?.name || "—")}</strong><small>${C.esc(nutrition.known.energyKcal ? `${number(nutrition.values.energyKcal)} kcal` : t("notAvailable", "N/A"))}</small></span>
-      <span class="nutrition-plan-stock nutrition-plan-stock-${stock.status}" title="${C.esc(availabilityLabel(stock))}"></span>
-    </button>`;
+      <span class="nutrition-plan-availability-icon" role="img" aria-label="${C.esc(availabilityLabel(stock))}" title="${C.esc(availabilityLabel(stock))}">${window.MentorNutritionIcons.icon(statusIcon)}</span>
+    </button>${selectedId === entry.id ? `<button type="button" class="nutrition-plan-meal-remove" data-action="meal-remove" data-id="${C.esc(entry.id)}" aria-label="${C.esc(t("removeMealFromCalendar", "Remove {{meal}} from the plan", { meal:recipe?.name || t(entry.mealType, entry.mealType) }))}" title="${C.esc(t("removeMeal", "Remove meal"))}">${window.MentorNutritionIcons.icon("trash")}</button>` : ""}</div>`;
   }
 
   function orderedSegmentEntries(entries) {
@@ -103,12 +129,6 @@
       ${progress(t("calories", "Calories"), day, "energyKcal", goals.energyKcal, "kcal")}
       ${progress(t("protein", "Protein"), day, "protein", goals.protein, "g", 1)}
     </button>`;
-  }
-
-  function firstMealForDay(entries, dateKey) {
-    return mealTypes
-      .flatMap((mealType) => entries.filter((entry) => entry.plannedDate === dateKey && entry.mealType === mealType))
-      .find(Boolean) || null;
   }
 
   function shoppingPanel(missing) {
@@ -153,7 +173,7 @@
     const favoriteIds = favorites();
     const active = recipeFilters.some(([key]) => key === state.planRecipeFilter) ? state.planRecipeFilter : "all";
     const search = String(state.planRecipeSearch || "").trim().toLocaleLowerCase(window.MentorI18n?.locale || "sr");
-    const visible = recipes.filter((recipe) => recipeMatches(recipe, active, favoriteIds) && String(recipe.name || "").toLocaleLowerCase(window.MentorI18n?.locale || "sr").includes(search));
+    const visible = recipes.filter((recipe) => !recipe.archivedAt && recipeMatches(recipe, active, favoriteIds) && String(recipe.name || "").toLocaleLowerCase(window.MentorI18n?.locale || "sr").includes(search));
     const filterButton = ([key, label, icon]) => {
       const hint = { mealPrep:"filterMealPrepHint", quick:"filterQuickHint", drinks:"filterDrinksHint" }[key];
       return `<button type="button" class="nutrition-plan-recipe-filter ${active === key ? "active" : ""}" data-action="plan-recipe-filter" data-filter="${key}" aria-pressed="${active === key}" ${hint ? `title="${C.esc(t(hint, ""))}"` : ""}>${icon === "star" ? `<span class="nutrition-plan-filter-star" aria-hidden="true">★</span>` : window.MentorNutritionIcons.icon(icon)}<span>${C.esc(t(label, ""))}</span></button>`;
@@ -185,7 +205,7 @@
   function mealDetail(entry, recipe, allocations, state) {
     if (!entry || !recipe) return `<div class="nutrition-plan-detail-empty"><span>＋</span><p>${C.esc(t("selectMealPrompt", "Select a planned meal to see details."))}</p></div>`;
     const nutrition = selectors().recipeNutrition(recipe, entry.servings);
-    const stock = availability(entry, allocations);
+    const stock = availability(entry, allocations, recipe);
     const done = entry.status === "completed" || Boolean(entry.completedAt);
     const intakeRecorded = Boolean(window.MentorIntakeService.getForMealPlanEntry(entry.id));
     const rows = stock.rows.filter((row) => Number(row.requiredQuantity || 0) > Number(row.reservedQuantity || 0)).map((row) => {
@@ -219,8 +239,15 @@
   }
 
   function plan(state) {
-    const dates = weekDates(state.weekOffset || 0), dateKeys = dates.map(iso), dateSet = new Set(dateKeys);
     const allEntries = window.MentorPlanningRepository.getMealPlanEntries();
+    if (!state.selectedMealPlanEntry && !state.planDayTouched && Number(state.weekOffset || 0) === 0) {
+      const defaultEntry = currentOrNextMeal(allEntries);
+      if (defaultEntry) {
+        state.weekOffset = weekOffsetForDate(defaultEntry.plannedDate);
+        state.selectedMealPlanEntry = defaultEntry.id;
+      }
+    }
+    const dates = weekDates(state.weekOffset || 0), dateKeys = dates.map(iso), dateSet = new Set(dateKeys);
     const entries = allEntries.filter((entry) => dateSet.has(entry.plannedDate));
     const recipes = window.MentorPlanningRepository.getRecipes(), recipeMap = new Map(recipes.map((recipe) => [recipe.id, recipe]));
     const allocations = window.MentorInventoryRepository.getAllocations(), goals = selectors().dailyGoals();
@@ -234,14 +261,7 @@
     }
     if (selected) state.selectedDay = Math.max(0, dateKeys.indexOf(selected.plannedDate));
     if (!Number.isInteger(state.selectedDay) || state.selectedDay < 0 || state.selectedDay > 6) state.selectedDay = 0;
-    if (Number(state.weekOffset || 0) === 0 && !selected && !state.planDayTouched) {
-      state.selectedDay = Math.max(0, dateKeys.indexOf(iso(new Date())));
-      const todayMeal = firstMealForDay(entries, dateKeys[state.selectedDay]);
-      if (todayMeal) {
-        state.selectedMealPlanEntry = todayMeal.id;
-        selected = todayMeal;
-      }
-    }
+    if (!selected && !state.planDayTouched && Number(state.weekOffset || 0) === 0) state.selectedDay = Math.max(0, dateKeys.indexOf(iso(new Date())));
     const todayKey = Number(state.weekOffset || 0) === 0 ? iso(new Date()) : null;
     const headers = dates.map((date, index) => {
       const dateKey = iso(date), isToday = dateKey === todayKey;
@@ -280,5 +300,6 @@
 
   window.MentorNutritionTabs = window.MentorNutritionTabs || {};
   window.MentorNutritionTabs.plan = plan;
+  window.MentorNutritionTabs.currentOrNextMeal = currentOrNextMeal;
   window.MentorNutritionTabs.togglePlanFavorite = toggleFavorite;
 })();

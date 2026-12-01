@@ -83,6 +83,18 @@
       if (!Array.isArray(value.intakeEntries)) errors.push("INTAKE_COLLECTION_INVALID");
       else if (value.intakeEntries.length) errors.push(...(root.MentorNutritionIntakeValidation?.validateEntries(value.intakeEntries) || ["INTAKE_VALIDATOR_UNAVAILABLE"]));
     }
+    if (Object.prototype.hasOwnProperty.call(value, "nutritionGoalHistory")) {
+      if (!Array.isArray(value.nutritionGoalHistory)) errors.push("NUTRITION_GOALS_COLLECTION_INVALID");
+      else {
+        const dates = new Set(), ids = new Set();
+        value.nutritionGoalHistory.forEach((row) => {
+          const date = row?.effectiveDate, parsed = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+          if (!row?.id || !parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== date
+            || dates.has(date) || ids.has(row.id) || !["energyKcal","protein","carbohydrate","totalFat","fiber"].every((code) => typeof row.goals?.[code] === "number" && Number.isFinite(row.goals[code]) && row.goals[code] > 0)) errors.push("NUTRITION_GOALS_RECORD_INVALID");
+          dates.add(date); ids.add(row?.id);
+        });
+      }
+    }
     if (errors.length) return;
     ["batches", "locations", "allocations", "stores", "shoppingItems"]
       .forEach((collection) => {

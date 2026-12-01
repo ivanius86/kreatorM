@@ -176,7 +176,7 @@ function resetPlacement(options = {}) { return setPlacement({ ...options, placem
 function replaceImage(options = {}) {
   let image;
   try {
-    if (!options.image || Object.keys(options.image).some((key) => !["mediaId", "intrinsicWidth", "intrinsicHeight"].includes(key))) return () => false;
+    if (!options.image || Object.keys(options.image).some((key) => !["mediaId", "intrinsicWidth", "intrinsicHeight", "frameKey"].includes(key))) return () => false;
     image = plain(options.image);
     MediaPolicy.validateImageAttributes({ ...image, id: null, caption: "" }, { requireId: false });
   }
@@ -184,7 +184,8 @@ function replaceImage(options = {}) {
   return (state, dispatch) => {
     const ref = selected(state, options);
     if (ref?.type !== "journal_image") return false;
-    if (dispatch) dispatch(closeHistory(state.tr.setNodeMarkup(state.selection.from, undefined, { ...state.selection.node.attrs, ...image })));
+    if (dispatch && Object.keys(image).some((key) => state.selection.node.attrs[key] !== image[key]))
+      dispatch(closeHistory(state.tr.setNodeMarkup(state.selection.from, undefined, { ...state.selection.node.attrs, ...image })));
     return true;
   };
 }

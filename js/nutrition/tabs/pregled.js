@@ -36,16 +36,20 @@
 
   function micronutrientMetric(row, analysis) {
     const label = t(`nutrients.${row.key}`, row.fallback);
-    const status = analysis?.status || "unknown";
-    const statusFallbacks = { deficit:"Ispod reference", low:"Niže od reference", optimal:"Oko reference", high:"Iznad reference", excessive:"Znatno iznad reference", unknown:"Nema podataka" };
-    const statusLabel = t(`micronutrientStatus.${status}`, statusFallbacks[status] || statusFallbacks.unknown);
+    const nutrients = analysis?.nutrients || [];
+    const measured = nutrients.filter((item) => Number.isFinite(item.complete ? item.amount : item.partialAmount) && Number(item.dailyReference) > 0);
+    const meets = nutrients.length > 0 && measured.length === nutrients.length
+      && measured.every((item) => (item.complete ? item.amount : item.partialAmount) >= Number(item.dailyReference));
+    const status = !measured.length ? "unknown" : meets ? "optimal" : "deficit";
+    const summary = status === "unknown" ? t("micronutrientStatus.unknown", "Nema podataka")
+      : meets ? t("micronutrientDailyMet", "Zadovoljava") : t("micronutrientDailyUnmet", "Ne zadovoljava");
     return `<article class="nutrition-overview-metric nutrition-overview-metric-micronutrients is-${C.esc(status)}">
       <header>
         <span class="nutrition-overview-metric-icon">${I.icon(row.icon)}</span>
         <span>${C.esc(label)}</span>
       </header>
       <div class="nutrition-overview-metric-values nutrition-overview-micronutrient-status">
-        <strong>${C.esc(statusLabel)}</strong>
+        <strong>${C.esc(summary)}</strong>
       </div>
     </article>`;
   }
@@ -54,23 +58,26 @@
     if (row.code === "micronutrients") return micronutrientMetric(row, micronutrients);
     const target = goals?.[row.code];
     const known = Boolean(summary?.known?.[row.code]) && Number(target) > 0;
-    const value = known ? summary.values[row.code] : null;
-    const percent = known ? percentOf(value, target) : null;
-    const amount = known
-      ? `${number(value, row.digits)} / ${number(target, row.digits)} ${row.unit}`
+    const partial = !known && Number.isFinite(summary?.partialValues?.[row.code]) && Number(target) > 0;
+    const available = known || partial;
+    const value = known ? summary.values[row.code] : partial ? summary.partialValues[row.code] : null;
+    const percent = available ? percentOf(value, target) : null;
+    const prefix = partial ? "≥ " : "";
+    const amount = available
+      ? `${prefix}${number(value, row.digits)} / ${number(target, row.digits)} ${row.unit}`
       : t("notAvailable", "N/A");
     const label = t(`nutrients.${row.key}`, row.fallback);
-    const safePercent = known ? Math.min(100, Math.max(0, percent)) : 0;
-    return `<article class="nutrition-overview-metric ${known ? "" : "is-unknown"}">
+    const safePercent = available ? Math.min(100, Math.max(0, percent)) : 0;
+    return `<article class="nutrition-overview-metric ${available ? "" : "is-unknown"}">
       <header>
         <span class="nutrition-overview-metric-icon">${I.icon(row.icon)}</span>
         <span>${C.esc(label)}</span>
       </header>
       <div class="nutrition-overview-metric-values">
         <strong>${C.esc(amount)}</strong>
-        <small>${known ? C.esc(`${percent}%`) : "—"}</small>
+        <small>${available ? C.esc(`${prefix}${percent}%`) : "—"}</small>
       </div>
-      <div class="nutrition-progress-track" role="progressbar" aria-label="${C.esc(label)}" aria-valuemin="0" aria-valuemax="100" ${known ? `aria-valuenow="${safePercent}"` : `aria-valuetext="${C.esc(t("noNutritionData", "Nema nutritivnih podataka"))}"`}><i style="width:${safePercent}%"></i></div>
+      <div class="nutrition-progress-track" role="progressbar" aria-label="${C.esc(label)}" aria-valuemin="0" aria-valuemax="100" ${known ? `aria-valuenow="${safePercent}"` : `aria-valuetext="${C.esc(partial ? `${prefix}${percent}%` : t("noNutritionData", "Nema nutritivnih podataka"))}"`}><i style="width:${safePercent}%"></i></div>
     </article>`;
   }
 
@@ -157,7 +164,7 @@
     const recipes = window.MentorPlanningRepository?.getRecipes?.() || [];
     const dailySummary = selectors()?.aggregateEntries?.(selectedEntries, recipes) || null;
     const micronutrients = selectors()?.micronutrientSummary?.(selectedEntries, recipes) || null;
-    const goals = selectors()?.dailyGoals?.() || {};
+    const goals = window.MentorNutritionGoals?.goalsForDate(dateKey(state.date)).goals || selectors()?.dailyGoals?.() || {};
     const completedMeals = selectedEntries.filter((entry) => entry.status === "completed" || entry.completedAt).length;
     const score = nutritionScore(dailySummary, goals);
     const scoreWidth = score === null ? 0 : Math.min(100, Math.max(0, score));
@@ -174,7 +181,6 @@
     return `<div class="nutrition-overview">
       <section class="nutrition-panel nutrition-overview-profile-panel">
         <header class="nutrition-overview-profile-head">
-          <h2>${C.esc(t("nutritionState", "Nutritivno stanje"))}</h2>
           <div class="nutrition-overview-date-nav" aria-label="${C.esc(t("dateLabel", "Datum nutritivnog pregleda"))}">
             <button data-action="day-prev" type="button" aria-label="${C.esc(t("previousDay", "Prethodni dan"))}">‹</button>
             <span>${I.icon("calendar")}<strong>${C.esc(formatDate(state.date))}</strong></span>
@@ -200,7 +206,7 @@
       </section>
 
       <div class="nutrition-overview-bottom-grid">
-        <section class="nutrition-panel nutrition-overview-compact-panel">
+        <section class="nutrition-panel nutrition-overview-compact-panel" data-panel="overview-statistics">
           ${panelTitle("recipe", t("statistics", "Statistika"))}
           <div class="nutrition-overview-stat">
             <strong>${C.esc(score === null ? t("notAvailable", "N/A") : `${score}%`)}</strong>

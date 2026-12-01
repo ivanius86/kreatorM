@@ -19,11 +19,12 @@
 
 (function () {
   "use strict";
-  const NUTRITION_ASSET_VERSION = "20261110-nutrition-phase3-01";
+  const NUTRITION_ASSET_VERSION = "20261111-nutrition-search-alignment-01";
   const root = document.getElementById("nutritionView");
   const tabs = ["overview","foods","fridge","recipes","plan","statistics"];
   const state = window.MentorNutritionStorage.createState();
   let favoriteSavePending = false;
+  let shoppingPurchasePending = false;
   const C = window.MentorNutritionComponents;
   const t = (key, fallback, params) => C.t(key, fallback, params);
   const FOOD_FILTER_DEFAULTS = { foodCategory: "", foodUnit: "", foodOrigin: "", foodSort: "nameAsc" };
@@ -142,6 +143,7 @@
     if (element.dataset?.foodField) return `[data-food-field="${selectorValue(element.dataset.foodField)}"]`;
     if (element.dataset?.recipeField) return `[data-recipe-field="${selectorValue(element.dataset.recipeField)}"]`;
     if (element.dataset?.recipeIngredientField) return `[data-recipe-ingredient-field="${selectorValue(element.dataset.recipeIngredientField)}"][data-index="${selectorValue(element.dataset.index)}"]`;
+    if (element.matches?.("[data-recipe-ingredient-search]")) return `[data-recipe-ingredient-search][data-index="${selectorValue(element.dataset.index)}"]`;
     if (element.dataset?.mealField) return `[data-meal-field="${selectorValue(element.dataset.mealField)}"]`;
     if (element.name && element.closest?.("[data-inventory-location-form], [data-inventory-action-form]")) return `[name="${selectorValue(element.name)}"]`;
     return null;
@@ -173,6 +175,53 @@
     const base = Math.max(1, Number(recipe?.servings || 1));
     const selected = Number(state.recipeServings?.[recipe?.id]);
     return Number.isFinite(selected) && selected > 0 ? selected : base;
+  }
+
+  function closeIngredientSearch(except = null) {
+    root?.querySelectorAll("[data-recipe-ingredient-combobox]").forEach((box) => {
+      if (box === except) return;
+      const input = box.querySelector("[data-recipe-ingredient-search]");
+      const list = box.querySelector(".nutrition-ingredient-options");
+      if (list) list.hidden = true;
+      input?.setAttribute("aria-expanded", "false");
+      input?.removeAttribute("aria-activedescendant");
+    });
+  }
+
+  function renderIngredientSearch(input) {
+    const box = input?.closest("[data-recipe-ingredient-combobox]");
+    const list = box?.querySelector(".nutrition-ingredient-options");
+    const form = state.recipeForm;
+    if (!box || !list || !form) return;
+    const index = Number(input.dataset.index);
+    const search = String(form.ingredientSearch[index] || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().trim();
+    const foods = window.MentorFoodRepository.getAll().filter((food) => food.status !== "archived")
+      .filter((food) => {
+        const names = [window.MentorNutritionInventoryFormUI.foodName(food), food.names?.sr, food.names?.en, food.defaultName, food.slug];
+        return !search || names.some((name) => String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().includes(search));
+      })
+      .sort((a, b) => window.MentorNutritionInventoryFormUI.foodName(a).localeCompare(window.MentorNutritionInventoryFormUI.foodName(b)));
+    list.innerHTML = foods.length ? foods.map((food, position) => `<button type="button" role="option" id="nutrition-ingredient-option-${index}-${position}" data-action="recipe-ingredient-food-select" data-index="${index}" data-food-id="${C.esc(food.id)}">${C.esc(window.MentorNutritionInventoryFormUI.foodName(food))}</button>`).join("")
+      : `<p class="nutrition-ingredient-no-results">${C.esc(t("planning.noIngredientMatches", "No matching ingredients."))}</p>`;
+    list.hidden = false;
+    box.dataset.activeOption = "-1";
+    input.setAttribute("aria-expanded", "true");
+    input.removeAttribute("aria-activedescendant");
+    closeIngredientSearch(box);
+  }
+
+  function selectRecipeIngredient(foodId, index) {
+    const form = state.recipeForm;
+    const food = window.MentorFoodRepository.getById(foodId);
+    const item = form?.draft.ingredients[index];
+    if (!item || !food || food.status === "archived") return;
+    item.foodId = food.id;
+    form.ingredientSearch[index] = undefined;
+    const input = root.querySelector(`[data-recipe-ingredient-search][data-index="${selectorValue(index)}"]`);
+    if (input) input.value = window.MentorNutritionInventoryFormUI.foodName(food);
+    closeIngredientSearch();
+    input?.focus({ preventScroll: true });
+    closeIngredientSearch();
   }
 
   function firstMealPlanEntryForDate(dateKey) {
@@ -420,7 +469,7 @@
           <div class="nutrition-shopping-fact"><span>${C.esc(t("planning.shoppingPrice", "Price"))}</span><strong>${C.esc(row.totalPrice ? `${row.totalPrice} ${row.currency}` : "—")}</strong></div>
           <div class="nutrition-shopping-fact"><span>${C.esc(t("planning.shoppingStore", "Store"))}</span><strong>${C.esc(row.storeName || "—")}</strong></div>
         </div>
-        <button class="nutrition-btn nutrition-btn-primary" type="button" data-action="shopping-bought" data-key="${C.esc(key)}">${window.MentorNutritionIcons.icon("plus")}${C.esc(t("planning.shoppingBought", "Bought"))}</button>
+        <button class="nutrition-btn nutrition-btn-primary" type="button" data-action="shopping-bought" data-key="${C.esc(key)}" ${shoppingPurchasePending ? "disabled" : ""}>${window.MentorNutritionIcons.icon("plus")}${C.esc(t("planning.shoppingBought", "Bought"))}</button>
       </article>`;
     }).join("");
     return `<div class="nutrition-modal-backdrop" data-action="shopping-close"></div><section class="nutrition-shopping-dialog" role="dialog" aria-modal="true" aria-labelledby="nutrition-shopping-title">
@@ -446,11 +495,15 @@
     if (state.modal.type === "inventory-action") return window.MentorNutritionInventoryFormUI.renderAction(state);
     if (state.modal.type === "confirm-inventory") return inventoryConfirmModal();
     if (state.modal.type === "recipe-form") return window.MentorNutritionPlanningForms.renderRecipe(state);
+    if (state.modal.type === "confirm-recipe-delete") {
+      const recipe = window.MentorPlanningRepository.getRecipeById(state.modal.id);
+      return `<div class="nutrition-modal-backdrop" data-action="recipe-delete-cancel"></div><section class="nutrition-confirm-dialog" role="alertdialog" aria-modal="true"><h2>${C.esc(t("planning.deleteRecipeTitle", "Delete recipe?"))}</h2><p>${C.esc(t("planning.deleteRecipeText", "Delete {{name}} permanently?", { name:recipe?.name || "" }))}</p><div><button class="nutrition-btn" type="button" data-action="recipe-delete-cancel" ${state.modal.saving ? "disabled" : ""}>${C.esc(t("planning.cancel", "Cancel"))}</button><button class="nutrition-btn nutrition-btn-danger" type="button" data-action="recipe-delete-confirm" ${state.modal.saving ? "disabled" : ""}>${C.esc(t("planning.deleteRecipe", "Delete recipe"))}</button></div></section>`;
+    }
     if (state.modal.type === "meal-plan-form") return window.MentorNutritionPlanningForms.renderMeal(state);
     if (state.modal.type === "intake-form") return window.MentorNutritionIntakeForm.render(state);
     if (state.modal.type === "confirm-intake-remove") return `<div class="nutrition-modal-backdrop" data-action="intake-remove-cancel"></div><section class="nutrition-confirm-dialog" role="alertdialog" aria-modal="true"><h2>${C.esc(t("intake.removeTitle", "Delete recorded intake?"))}</h2><p>${C.esc(t("intake.removeText", "This does not change inventory or preparation status."))}</p><div><button class="nutrition-btn" type="button" data-action="intake-remove-cancel">${C.esc(t("intake.cancel", "Cancel"))}</button><button class="nutrition-btn nutrition-btn-danger" type="button" data-action="intake-remove-confirm">${C.esc(t("intake.remove", "Delete"))}</button></div></section>`;
     if (state.modal.type === "shopping-list") return renderShoppingModal();
-    if (state.modal.type === "confirm-meal-remove") return `<div class="nutrition-modal-backdrop" data-action="meal-remove-cancel"></div><section class="nutrition-confirm-dialog" role="alertdialog" aria-modal="true"><h2>${C.esc(t("planning.removeMeal", "Remove meal?"))}</h2><div><button class="nutrition-btn" type="button" data-action="meal-remove-cancel">${C.esc(t("planning.cancel", "Cancel"))}</button><button class="nutrition-btn nutrition-btn-danger" type="button" data-action="meal-remove-confirm">${C.esc(t("planning.remove", "Remove"))}</button></div></section>`;
+    if (state.modal.type === "confirm-meal-remove") return `<div class="nutrition-modal-backdrop" data-action="meal-remove-cancel"></div><section class="nutrition-confirm-dialog" role="alertdialog" aria-modal="true"><h2>${C.esc(t("planning.removeMeal", "Remove meal?"))}</h2><div><button class="nutrition-btn" type="button" data-action="meal-remove-cancel" ${state.modal.saving ? "disabled" : ""}>${C.esc(t("planning.cancel", "Cancel"))}</button><button class="nutrition-btn nutrition-btn-danger" type="button" data-action="meal-remove-confirm" ${state.modal.saving ? "disabled" : ""}>${C.esc(t("planning.remove", "Remove"))}</button></div></section>`;
     return placeholderModal(state.modal);
   }
 
@@ -486,7 +539,7 @@
     const selectionStart = typeof activeElement?.selectionStart === "number" ? activeElement.selectionStart : null;
     const selectionEnd = typeof activeElement?.selectionEnd === "number" ? activeElement.selectionEnd : null;
     root.querySelectorAll("img[data-object-url]").forEach((node) => window.MentorData.repositories.media?.revokeObjectUrl(node.dataset.objectUrl));
-    root.innerHTML = `<div class="nutrition-page"><nav class="nutrition-tabs" role="tablist" aria-label="${C.esc(t("foodsUi.tabLabel", "Nutrition tabs"))}">${tabs.map((tab) => `<button type="button" role="tab" aria-selected="${state.activeTab === tab}" class="${state.activeTab === tab ? "active" : ""}" data-action="tab" data-tab="${tab}">${C.esc(t(`tabs.${tab}`, tab))}</button>`).join("")}</nav><main class="nutrition-content" role="tabpanel">${window.MentorNutritionTabs[state.activeTab](state)}</main><div class="nutrition-modal ${state.modal ? "open" : ""}" aria-hidden="${!state.modal}">${renderModal()}</div></div>`;
+    root.innerHTML = `<div class="nutrition-page" data-nutrition-tab="${state.activeTab}"><nav class="nutrition-tabs" role="tablist" aria-label="${C.esc(t("foodsUi.tabLabel", "Nutrition tabs"))}">${tabs.map((tab) => `<button type="button" role="tab" aria-selected="${state.activeTab === tab}" class="${state.activeTab === tab ? "active" : ""}" data-action="tab" data-tab="${tab}">${C.esc(t(`tabs.${tab}`, tab))}</button>`).join("")}</nav><main class="nutrition-content" role="tabpanel">${window.MentorNutritionTabs[state.activeTab](state)}</main><div class="nutrition-modal ${state.modal ? "open" : ""}" aria-hidden="${!state.modal}">${renderModal()}</div></div>`;
     hasRendered = true;
     hydrateImages();
     refreshFoodFilters();
@@ -507,10 +560,15 @@
     if (!root || !hasRendered || !root.firstElementChild?.classList.contains("nutrition-page")) { render(); return; }
     const modalHost = root.querySelector(".nutrition-modal");
     if (!modalHost) { render(); return; }
+    const scrollSnapshot = captureNutritionScroll(modalHost);
+    const modalScroll = { top:modalHost.scrollTop, left:modalHost.scrollLeft };
     modalHost.querySelectorAll("img[data-object-url]").forEach((node) => window.MentorData.repositories.media?.revokeObjectUrl(node.dataset.objectUrl));
     modalHost.innerHTML = renderModal();
     modalHost.classList.toggle("open", Boolean(state.modal));
     modalHost.setAttribute("aria-hidden", String(!state.modal));
+    restoreNutritionScroll(scrollSnapshot, modalHost);
+    modalHost.scrollTop = modalScroll.top;
+    modalHost.scrollLeft = modalScroll.left;
     hydrateImages();
   }
 
@@ -530,13 +588,13 @@
 
   function setTab(tab, options = {}) {
     if (!tabs.includes(tab)) return;
-    const enteringPlan = tab === "plan" && state.activeTab !== "plan";
+    const enteringPlan = tab === "plan" && !options.keepPlanSelection;
     clearSearchRenderTimer();
     releaseFoodSelectInteraction();
     state.recipeFilterOpen = null;
     state.activeTab = tab;
     state.modal = null;
-    if (enteringPlan && !options.keepPlanSelection) {
+    if (enteringPlan) {
       state.weekOffset = 0;
       state.selectedMealPlanEntry = null;
       state.selectedDay = (new Date().getDay() + 6) % 7;
@@ -836,10 +894,13 @@
   }
 
   async function confirmShoppingItem(key) {
+    if (shoppingPurchasePending) return;
     const row = shoppingRowsForWeek().find((item) => shoppingKey(item) === key);
     if (!row) { state.shoppingError = t("planning.shoppingAlreadyCovered", "This ingredient is already covered."); render(); return; }
     const draft = shoppingDraft(row), defaults = window.MentorInventoryService.getDefaultsForFood(row.foodId), today = new Date().toISOString().slice(0, 10);
+    shoppingPurchasePending = true;
     try {
+      refreshModal();
       const saved = await window.MentorInventoryService.saveBatch({
         foodId: row.foodId,
         locationId: defaults.locationId,
@@ -860,11 +921,12 @@
     } catch (error) {
       console.error("[Nutrition] Shopping purchase failed", error);
       state.shoppingError = t("inventory.validation.saveFailed", "Saving failed.");
-    }
+    } finally { shoppingPurchasePending = false; }
     render();
   }
 
   function inventoryErrorMessage(error) {
+    if (error?.message === "RECIPE_ARCHIVED") return t("planning.recipeArchivedError", "Restore this recipe before planning a new meal.");
     if (error?.message === "QUANTITY_EXCEEDS_AVAILABLE") return t("inventory.validation.quantityExceeds", "Quantity exceeds available stock.");
     if (error?.message === "INCOMPATIBLE_UNITS") return t("inventory.validation.incompatibleUnits", "Units are incompatible.");
     return t("inventory.validation.saveFailed", "Saving failed.");
@@ -880,7 +942,7 @@
   async function saveMealPlanForm() {
     const form=state.mealPlanForm;if(!form||form.saving)return;form.copyError=null;if(form.copySourceId){const source=window.MentorPlanningRepository.getMealPlanEntryById(form.copySourceId),copyValidation=window.MentorPlanningService.validateCopyTarget(form.draft,source);if(!copyValidation.valid){form.copyError="copySameSlot";form.errors=copyValidation.errors;refreshModal();return;}}const validation=window.MentorPlanningService.validateEntry(form.draft);if(!validation.valid){form.errors=validation.errors;refreshModal();return;}form.saving=true;refreshModal();
     try{const saved=await window.MentorPlanningService.saveMealPlanEntry(form.draft,form.originalId);state.selectedMealPlanEntry=saved.entry.id;state.mealPlanForm=null;state.modal=null;state.notice={type:"success",text:t("planning.savedMeal","Meal saved.")};}
-    catch(error){console.error("[Nutrition] Meal plan save failed",error);form.errors=error.details||[{field:"recipeId",code:"invalid"}];state.notice={type:"error",text:t("planning.validation","Check the form.")};}
+    catch(error){console.error("[Nutrition] Meal plan save failed",error);form.errors=error.details||[{field:"recipeId",code:error.message === "RECIPE_ARCHIVED" ? "recipeArchived" : "invalid"}];state.notice={type:"error",text:error.message === "RECIPE_ARCHIVED" ? inventoryErrorMessage(error) : t("planning.validation","Check the form.")};}
     finally{if(state.mealPlanForm){state.mealPlanForm.saving=false;refreshModal();}else render();}
   }
 
@@ -977,7 +1039,7 @@
       await saveMealPlanForm();
       return;
     }
-    const interactiveTarget = event.target.closest?.("button,a,input,select,textarea,label,[contenteditable='true'],[data-action]");
+    const interactiveTarget = event.target.closest?.("button,a,input,select,textarea,label,[contenteditable],[data-action]");
     if (state.activeTab === "recipes" && !interactiveTarget) {
       event.preventDefault();
       event.stopPropagation();
@@ -995,14 +1057,16 @@
       state.weekOffset += action.endsWith("next") ? 1 : -1;
       state.selectedMealPlanEntry = null;
       state.selectedDay = 0;
-      state.planDayTouched = false;
+      state.planDayTouched = true;
       render();
     }
     else if (action === "week-today") {
       state.weekOffset = 0;
-      state.selectedMealPlanEntry = null;
+      const dates = planWeekDateKeys();
+      const focus = window.MentorNutritionTabs.currentOrNextMeal(window.MentorPlanningRepository.getMealPlanEntries());
+      state.selectedMealPlanEntry = focus && dates.includes(focus.plannedDate) ? focus.id : null;
       state.selectedDay = (new Date().getDay() + 6) % 7;
-      state.planDayTouched = false;
+      state.planDayTouched = true;
       state.planAutoFocusPending = true;
       render();
     }
@@ -1025,7 +1089,14 @@
       applyFoodFilters(null, { render: true });
     }
     else if (action === "food-quick-import") { state.modal = { type:"placeholder", kind:"import" }; render(); }
-    else if (action === "food-quick-recipe") { state.modal = { type:"placeholder", kind:"recipe" }; render(); }
+    else if (action === "food-quick-recipe") {
+      const food = window.MentorFoodRepository.getById(state.selectedFood);
+      if (!food || food.status === "archived") return;
+      setTab("recipes");
+      state.recipeArchiveOpen = false;
+      window.MentorNutritionPlanningForms.openRecipe(state, null, { foodId:food.id });
+      refreshModal();
+    }
     else if (action === "food-quick-fridge") { window.MentorNutritionInventoryFormUI.open(state, null, state.selectedFood); render(); }
     else if (action === "food-form-section") { state.foodFormSection = target.dataset.section; render(); }
     else if (action === "food-form-add-portion") { state.foodForm.draft.portions.push({ name:"", amount:1, unit:"g", equivalentGrams:"" }); render(); }
@@ -1089,9 +1160,37 @@
     else if (action === "shopping-export-pdf") { exportShoppingPdf(); }
     else if (action === "shopping-export-image") { exportShoppingImage(); }
     else if (action === "shopping-bought") { await confirmShoppingItem(target.dataset.key); }
-    else if (action === "recipe-add") { releaseFoodSelectInteraction(); window.MentorNutritionPlanningForms.openRecipe(state); refreshModal(); }
+    else if (action === "recipe-add") { releaseFoodSelectInteraction(); state.recipeArchiveOpen=false;window.MentorNutritionPlanningForms.openRecipe(state); refreshModal(); }
     else if (action === "recipe-edit") { releaseFoodSelectInteraction(); window.MentorNutritionPlanningForms.openRecipe(state,target.dataset.id); refreshModal(); }
     else if (action === "recipe-select") { if (state.selectedRecipe !== target.dataset.id) { state.selectedRecipe=target.dataset.id; render(); } }
+    else if (action === "recipe-archive-view") { state.recipeArchiveOpen=!state.recipeArchiveOpen;state.selectedRecipe=null;state.recipeFilters=window.MentorRecipeFilterService.empty();render(); }
+    else if (action === "recipe-delete") { state.modal={type:"confirm-recipe-delete",id:target.dataset.id,saving:false};refreshModal(); }
+    else if (action === "recipe-delete-cancel") { if (state.modal?.saving) return;state.modal=null;refreshModal(); }
+    else if (action === "recipe-delete-confirm") {
+      const modal = state.modal;
+      if (modal?.type !== "confirm-recipe-delete" || modal.saving) return;
+      modal.saving = true; refreshModal();
+      try {
+        await window.MentorPlanningService.removeRecipe(modal.id);
+        state.selectedRecipe = null;
+        state.notice = { type:"success", text:t("planning.recipeDeleted", "Recipe deleted.") };
+      } catch (error) {
+        state.notice = { type:"error", text:error.message === "RECIPE_IN_USE"
+          ? t("planning.recipeInUse", "This recipe is used by a meal plan or recorded intake.")
+          : t("planning.recipeDeleteFailed", "Recipe could not be deleted.") };
+      } finally { state.modal = null; render(); }
+    }
+    else if (action === "recipe-archive" || action === "recipe-restore") {
+      if (state.recipeArchiveSaving) return;
+      state.recipeArchiveSaving = true;
+      target.disabled = true;
+      try {
+        await window.MentorPlanningService.setRecipeArchived(target.dataset.id, action === "recipe-archive");
+        state.selectedRecipe = null;
+        state.notice = { type:"success", text:t(action === "recipe-archive" ? "planning.recipeArchived" : "planning.recipeRestored", action === "recipe-archive" ? "Recipe archived." : "Recipe restored.") };
+      } catch (error) { state.notice = { type:"error", text:inventoryErrorMessage(error) }; }
+      finally { state.recipeArchiveSaving = false;render(); }
+    }
     else if (action === "recipe-plan") { releaseFoodSelectInteraction(); const recipe=window.MentorPlanningRepository.getRecipeById(target.dataset.id); window.MentorNutritionPlanningForms.openMeal(state,null,{recipeId:target.dataset.id,mealType:recipe?.mealType||"breakfast",servings:recipeServingsForPlan(recipe)}); refreshModal(); }
     else if (action === "plan-recipe-filter") { state.planRecipeFilter = target.dataset.filter; render(); }
     else if (action === "plan-recipe-more-toggle") { state.planRecipeMoreOpen = !state.planRecipeMoreOpen; render(); }
@@ -1117,8 +1216,17 @@
     else if (action === "recipe-form-cancel") { closeRecipeForm(); }
     else if (action === "recipe-form-save") { await saveRecipeForm(); }
     else if (action === "recipe-image-mode") { if(!state.recipeForm)return;const mode=target.dataset.imageMode||"none",original=state.recipeForm.originalImage;state.recipeForm.draft.image=original?.imageType===mode?{...original}:{imageType:mode,imageUrl:null,localImageId:null,thumbnailId:null};if(mode!=="local")state.recipeFormFile=null;clearRecipePreview();state.recipeForm.previewUrl=null;state.recipeForm.errors=state.recipeForm.errors.filter((item)=>item.field!=="image"&&item.field!=="imageUrl");refreshModal(); }
-    else if (action === "recipe-ingredient-add") { state.recipeForm.draft.ingredients.push({foodId:"",quantity:"",unit:"g"});refreshModal(); }
-    else if (action === "recipe-ingredient-remove") { if(state.recipeForm.draft.ingredients.length>1)state.recipeForm.draft.ingredients.splice(Number(target.dataset.index),1);refreshModal(); }
+    else if (action === "recipe-ingredient-add") {
+      const index = state.recipeForm.draft.ingredients.length;
+      state.recipeForm.draft.ingredients.push({foodId:"",quantity:"",unit:"g"});
+      state.recipeForm.ingredientSearch.push("");
+      refreshModal();
+      const input = root.querySelector(`[data-recipe-ingredient-search][data-index="${selectorValue(index)}"]`);
+      input?.focus({ preventScroll:true });
+      input?.scrollIntoView?.({ block:"nearest" });
+    }
+    else if (action === "recipe-ingredient-remove") { if(state.recipeForm.draft.ingredients.length>1){const index=Number(target.dataset.index);state.recipeForm.draft.ingredients.splice(index,1);state.recipeForm.ingredientSearch.splice(index,1);}refreshModal(); }
+    else if (action === "recipe-ingredient-food-select") { selectRecipeIngredient(target.dataset.foodId, Number(target.dataset.index)); }
     else if (action === "meal-add") { window.MentorNutritionPlanningForms.openMeal(state,null,{plannedDate:target.dataset.date,mealType:target.dataset.mealType});refreshModal(); }
     else if (action === "meal-edit") { window.MentorNutritionPlanningForms.openMeal(state,target.dataset.id);refreshModal(); }
     else if (action === "meal-select") { state.selectedMealPlanEntry=target.dataset.id;state.selectedDay=Number(target.dataset.day)||0;state.planDayTouched=true;state.mealMissingOpen=false;render(); }
@@ -1154,8 +1262,22 @@
     }
     else if (action === "meal-complete") { try{await window.MentorPlanningService.completeMealPlanEntry(target.dataset.id);state.notice={type:"success",text:t("planning.completedMeal","Meal completed.")};}catch(error){state.notice={type:"error",text:inventoryErrorMessage(error)};}render(); }
     else if (action === "meal-remove") { state.modal={type:"confirm-meal-remove",id:target.dataset.id};render(); }
-    else if (action === "meal-remove-cancel") { state.modal=null;render(); }
-    else if (action === "meal-remove-confirm") { try{await window.MentorPlanningService.removeMealPlanEntry(state.modal.id);state.selectedMealPlanEntry=null;state.notice={type:"success",text:t("planning.removedMeal","Meal removed.")};}catch(error){state.notice={type:"error",text:inventoryErrorMessage(error)};}state.modal=null;render(); }
+    else if (action === "meal-remove-cancel") { if (state.modal?.saving) return;state.modal=null;refreshModal(); }
+    else if (action === "meal-remove-confirm") {
+      if (state.modal?.type !== "confirm-meal-remove" || state.modal.saving) return;
+      state.modal.saving=true;
+      refreshModal();
+      try {
+        await window.MentorPlanningService.removeMealPlanEntry(state.modal.id);
+        const focus=window.MentorNutritionTabs.currentOrNextMeal(window.MentorPlanningRepository.getMealPlanEntries());
+        state.selectedMealPlanEntry=focus && planWeekDateKeys().includes(focus.plannedDate) ? focus.id : null;
+        state.planDayTouched=true;
+        state.mealMissingOpen=false;
+        state.notice={type:"success",text:t("planning.removedMeal","Meal removed.")};
+      } catch(error) { state.notice={type:"error",text:inventoryErrorMessage(error)}; }
+      state.modal=null;
+      render();
+    }
     else if (action === "plan-day-select") { const dateKey=target.dataset.date||new Date().toISOString().slice(0,10),first=firstMealPlanEntryForDate(dateKey);state.selectedDay=Number(target.dataset.day)||0;state.selectedMealPlanEntry=first?.id||null;state.planDayTouched=true;state.planAutoFocusPending=true;render(); }
     else if (action === "select-day") { state.selectedDay = Number(target.dataset.day) || 0; render(); }
     else if (action === "period") { state.period = target.dataset.period; render(); }
@@ -1259,6 +1381,33 @@
 
   root?.addEventListener("focusin", (event) => {
     if (isNutritionLockedSelect(event.target)) markFoodSelectInteraction();
+    if (event.target.matches?.("[data-recipe-ingredient-search]")) renderIngredientSearch(event.target);
+    else if (!event.target.closest?.("[data-recipe-ingredient-combobox]")) closeIngredientSearch();
+  });
+
+  root?.addEventListener("keydown", (event) => {
+    const input = event.target.closest?.("[data-recipe-ingredient-search]");
+    if (!input || !state.recipeForm) return;
+    const box = input.closest("[data-recipe-ingredient-combobox]");
+    const list = box?.querySelector(".nutrition-ingredient-options");
+    if (!box || !list) return;
+    if (event.key === "Escape") { event.preventDefault();closeIngredientSearch();return; }
+    if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
+    if (list.hidden) renderIngredientSearch(input);
+    const options = [...list.querySelectorAll('button[role="option"]')];
+    event.preventDefault();
+    if (!options.length) return;
+    if (event.key === "Enter") {
+      const index = Math.max(0, Number(box.dataset.activeOption));
+      selectRecipeIngredient(options[index].dataset.foodId, Number(input.dataset.index));
+      return;
+    }
+    const current = Number(box.dataset.activeOption);
+    const next = event.key === "ArrowDown" ? (current + 1) % options.length : current < 0 ? options.length - 1 : (current - 1 + options.length) % options.length;
+    box.dataset.activeOption = String(next);
+    options.forEach((option, position) => option.classList.toggle("active", position === next));
+    input.setAttribute("aria-activedescendant", options[next].id);
+    options[next].scrollIntoView?.({ block:"nearest" });
   });
 
   root?.addEventListener("input", (event) => {
@@ -1269,9 +1418,19 @@
     } else if (event.target.matches("[data-recipe-search]")) { applyRecipeFilters((filters)=>{ filters.search=event.target.value; }); }
     else if (event.target.matches("[data-recipe-metadata-minutes]")) { state.recipeForm.draft.filterMetadata.preparationMinutes=event.target.value; }
     else if (event.target.matches("[data-recipe-field]")) { const field=event.target.dataset.recipeField;if(field==="imageUrl"){state.recipeForm.draft.image.imageUrl=event.target.value;const preview=root.querySelector(".nutrition-recipe-image-fieldset .nutrition-image-preview");if(preview){preview.replaceChildren();const img=document.createElement("img");const empty=document.createElement("span");empty.textContent=t("planning.noImage","No image");img.alt="";img.src=event.target.value;img.onerror=()=>{img.remove();preview.classList.remove("has-image");};preview.append(img,empty);preview.classList.toggle("has-image",Boolean(event.target.value));}}else state.recipeForm.draft[field]=event.target.value; }
+    else if (event.target.matches("[data-recipe-ingredient-search]")) { const index=Number(event.target.dataset.index),form=state.recipeForm,item=form?.draft.ingredients[index];if(item){item.foodId="";form.ingredientSearch[index]=event.target.value;renderIngredientSearch(event.target);} }
     else if (event.target.matches("[data-recipe-ingredient-field]")) { const item=state.recipeForm.draft.ingredients[Number(event.target.dataset.index)];if(item)item[event.target.dataset.recipeIngredientField]=event.target.value; }
     else if (event.target.matches("[data-meal-field]")) { state.mealPlanForm.draft[event.target.dataset.mealField]=event.target.value; }
     else if (event.target.matches("[data-intake-field]") && state.intakeForm) { state.intakeForm.draft[event.target.dataset.intakeField]=event.target.value; }
+    else if (event.target.matches("[data-goal-field], [data-goal-date]")) {
+      if (!state.goalDraft) {
+        const date = new Date(), today = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+        state.goalDraft = { effectiveDate:today, goals:{...window.MentorNutritionGoals.goalsForDate(today).goals} };
+      }
+      if (event.target.matches("[data-goal-date]")) state.goalDraft.effectiveDate = event.target.value;
+      else state.goalDraft.goals[event.target.dataset.goalField] = event.target.value;
+      state.goalNotice = null;
+    }
     else if (event.target.matches("[data-inventory-field]")) updateInventoryField(event.target);
     else if (event.target.matches("[data-inventory-filter]")) { state.inventoryFilters[event.target.dataset.inventoryFilter] = event.target.value; if (event.target.matches("select") && isFoodSelectInteracting) return; render(); }
     else if (event.target.matches('[data-filter="search"]')) {
@@ -1285,6 +1444,13 @@
   root?.addEventListener("change", (event) => {
     const target = event.target;
     if (target.matches("[data-statistics-date]")) { const date = /^\d{4}-\d{2}-\d{2}$/.test(target.value) ? new Date(`${target.value}T12:00:00`) : null; if (date && Number.isFinite(date.getTime()) && `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}` === target.value) { state.statisticsDate = date; render(); } }
+    else if (target.matches("[data-goal-date]") && window.MentorNutritionGoals.validDate(target.value)) {
+      const saved = window.MentorNutritionGoals.history().find((row) => row.effectiveDate === target.value);
+      const draft = state.goalDraft || { effectiveDate:target.value, goals:{...window.MentorNutritionGoals.goalsForDate(target.value).goals} };
+      state.goalDraft = { effectiveDate:target.value, goals:saved ? {...saved.goals} : draft.goals };
+      state.goalNotice = null;
+      render();
+    }
     else if (target.matches('[data-inventory-field="locationId"]') && target.value === "__create__") { releaseFoodSelectInteraction(); state.inventoryLocationDraft = { name:"", icon:"box" }; state.modal = { type:"inventory-location" }; render(); }
     else if (target.matches("[data-recipe-filter-option]")) { if (recipeFilterClickHandled) { recipeFilterClickHandled = false; return; } applyRecipeFilters((filters)=>{ state.recipeFilters=window.MentorRecipeFilterService.toggle(filters,target.dataset.filterGroup,target.value,target.checked); }); }
     else if (target.matches("[data-recipe-metadata-minutes]")) { state.recipeForm.draft.filterMetadata.preparationMinutes=target.value; }
@@ -1310,6 +1476,23 @@
   });
 
   root?.addEventListener("submit", async (event) => {
+    if (event.target.matches("[data-goal-form]")) {
+      event.preventDefault();
+      if (state.goalSaving) return;
+      const form = event.target, goals = {};
+      form.querySelectorAll("[data-goal-field]").forEach((input) => { goals[input.dataset.goalField] = input.value; });
+      const effectiveDate = form.querySelector("[data-goal-date]")?.value;
+      state.goalDraft = { effectiveDate, goals };
+      state.goalSaving = true;
+      try {
+        await window.MentorNutritionGoals.saveGoals(goals,effectiveDate);
+        state.goalDraft = null;
+        state.goalNotice = { type:"success", text:t("statistics.goalsSaved","Goals saved.") };
+      } catch (error) {
+        state.goalNotice = { type:"error", text:t(error.code === "NUTRITION_GOALS_INVALID" ? "statistics.goalsInvalid" : "statistics.goalsSaveFailed","Goals could not be saved.") };
+      } finally { state.goalSaving = false; render(); }
+      return;
+    }
     if (event.target.matches("[data-food-form]")) { event.preventDefault(); return; }
     if (event.target.matches("[data-recipe-form]")) { event.preventDefault();await saveRecipeForm();return; }
     if (event.target.matches("[data-meal-plan-form]")) { event.preventDefault();await saveMealPlanForm();return; }
@@ -1359,6 +1542,7 @@
   });
   window.addEventListener("mentor:languagechange", () => { if (document.body.dataset.activeView === "nutrition") render(); });
   document.addEventListener("click", (event) => {
+    if (!event.target.closest?.("[data-recipe-ingredient-combobox]")) closeIngredientSearch();
     if (window.MentorUIEvents?.isTextEditingEvent?.(event) || window.MentorUIEvents?.isTextEditingTarget?.(event.target)) return;
     if (state.planRecipeMoreOpen && !event.target.closest?.("[data-plan-recipe-more]")) { state.planRecipeMoreOpen = false; render(); }
     if (!state.recipeFilterOpen || event.target.closest?.("[data-recipe-filter-dropdown]")) return;
@@ -1376,7 +1560,8 @@
     else if (state.activeTab === "recipes" && !state.recipeForm?.saving) refreshRecipeResults();
   });
   window.addEventListener("mentor:nutrition-inventorychange", () => {
-    if ((favoriteSavePending || state.intakeForm?.saving || state.modal?.type === "confirm-intake-remove") && state.activeTab === "plan") return;
+    if (shoppingPurchasePending || state.recipeArchiveSaving) return;
+    if ((favoriteSavePending || state.intakeForm?.saving || state.modal?.saving || state.modal?.type === "confirm-intake-remove") && state.activeTab === "plan") return;
     if (state.activeTab === "recipes" && !state.inventoryForm?.saving && !state.recipeForm?.saving && !state.mealPlanForm?.saving) { refreshRecipeResults(); refreshRecipeDetails(); }
     else if (["fridge","plan"].includes(state.activeTab) && !state.inventoryForm?.saving && !state.recipeForm?.saving && !state.mealPlanForm?.saving) render();
   });

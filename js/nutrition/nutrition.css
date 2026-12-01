@@ -92,6 +92,8 @@
 @container (min-width:1051px){.nutrition-inventory-layout{align-items:start}.nutrition-inventory-layout>div{min-height:0;height:calc(100dvh - 252px);display:grid;grid-template-rows:minmax(0,1fr) 190px;align-content:space-between}.nutrition-inventory-layout>aside{min-height:0;height:auto;grid-template-rows:auto}.nutrition-inventory-stock-panel{min-height:0}.nutrition-inventory-overview-panel{min-height:0;height:auto;overflow:hidden}.nutrition-inventory-bottom-grid{align-self:end;grid-auto-rows:190px}.nutrition-inventory-bottom-grid>.nutrition-panel{display:flex;height:190px;min-height:190px;max-height:190px;flex-direction:column}.nutrition-inventory-locations,.nutrition-inventory-expiring-list{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;align-content:start}.nutrition-inventory-locations{padding-right:3px}.nutrition-inventory-expiring-list{max-height:none}.nutrition-inventory-small-empty{display:flex;min-height:0;flex:1}.nutrition-inventory-small-empty>div{min-height:0;flex:1}}
 .nutrition-planning-ingredients{display:grid;gap:8px;margin-bottom:10px}.nutrition-planning-ingredient{display:grid;grid-template-columns:minmax(180px,1.5fr) 100px 110px 38px;gap:8px;align-items:center}.nutrition-planning-ingredient select,.nutrition-planning-ingredient input{width:100%;height:40px;border:1px solid var(--n-border);border-radius:8px;padding:0 8px;background:#fff}.nutrition-plan-cell{display:grid;align-content:start;gap:4px;min-height:72px}.nutrition-plan-cell>button{min-height:52px}.nutrition-plan-cell .nutrition-plan-add{min-height:26px;place-items:center;text-align:center;border-style:dashed;color:var(--n-green)}.nutrition-plan-grid button.selected{outline:2px solid var(--n-green)}
 @media(max-width:700px){.nutrition-planning-ingredient{grid-template-columns:1fr 90px}.nutrition-planning-ingredient select:first-child{grid-column:1/-1}}
+.nutrition-ingredient-combobox{min-width:0;align-self:start}.nutrition-ingredient-options{display:grid;max-height:190px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--n-border);border-radius:9px;margin-top:4px;padding:4px;background:#fff;box-shadow:0 8px 20px rgba(51,43,32,.08)}.nutrition-ingredient-options[hidden]{display:none}.nutrition-ingredient-options button{border:0;border-radius:6px;padding:7px 9px;background:transparent;color:inherit;text-align:left;cursor:pointer;font-size:.68rem}.nutrition-ingredient-options button:hover,.nutrition-ingredient-options button.active,.nutrition-ingredient-options button:focus-visible{background:var(--n-green-soft);outline:0}.nutrition-ingredient-no-results{margin:0;padding:8px;color:var(--n-muted);font-size:.68rem}
+@media(max-width:700px){.nutrition-planning-ingredient .nutrition-ingredient-combobox{grid-column:1/-1}}
 
 /* Nutrition > Meal plan */
 .nutrition-week-nav-enhanced{max-width:none;justify-content:center;gap:8px;margin:0}.nutrition-week-nav-enhanced strong{min-width:190px;text-align:center}.nutrition-week-nav-enhanced .nutrition-btn{padding:7px 12px}
@@ -217,7 +219,7 @@
 .nutrition-overview-profile-panel:before{position:absolute;z-index:-1;inset:0;content:"";background:radial-gradient(circle at 50% 58%,rgba(218,226,209,.34),transparent 36%);pointer-events:none}
 .nutrition-overview-profile-head,.nutrition-overview-plan-head{position:relative;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:14px}
 .nutrition-overview-profile-head h2,.nutrition-overview-plan-head h2{margin:0;font-size:.95rem}
-.nutrition-overview-date-nav{display:flex;align-items:center;gap:5px;margin:0}
+.nutrition-overview-date-nav{display:flex;align-items:center;gap:5px;margin:0 0 0 auto}
 .nutrition-overview-date-nav>span{display:flex;min-width:150px;min-height:34px;align-items:center;justify-content:center;gap:8px;border-block:1px solid var(--n-border);background:rgba(255,255,255,.44);font-size:.69rem}
 .nutrition-overview-date-nav>span .nutrition-svg-icon{width:15px;height:15px;color:var(--n-green)}
 .nutrition-overview-date-nav button{display:grid;width:34px;height:34px;place-items:center;border:1px solid var(--n-border);border-radius:9px;background:rgba(255,253,247,.78);color:var(--n-green);font-size:1.1rem;cursor:pointer}
@@ -320,6 +322,31 @@
 @container (max-width:650px){.nutrition-overview-profile-body{grid-template-columns:1fr;min-height:0}.nutrition-overview-figure{grid-column:1;grid-row:1;margin-bottom:10px}.nutrition-overview-metrics{gap:8px}.nutrition-overview-metrics-left,.nutrition-overview-metrics-right{grid-column:1}.nutrition-overview-metrics-left{grid-row:2}.nutrition-overview-metrics-right{grid-row:3}.nutrition-overview-metric{top:auto!important;width:100%;transform:none!important}}
 
 /* Plan ishrane: calendar, weekly shopping and draggable recipe library. */
+.nutrition-recipe-list-panel .nutrition-panel-head{gap:10px}.nutrition-recipe-list-panel .nutrition-panel-head h2{min-width:0}.nutrition-recipe-list-panel [data-action="recipe-archive-view"]{flex:0 0 auto;margin:0}@media(max-width:520px){.nutrition-recipe-list-panel .nutrition-panel-head{flex-wrap:wrap}.nutrition-recipe-list-panel [data-action="recipe-archive-view"]{margin-left:auto}}
+@media (min-width:761px){
+  html[data-sidebar-state="expanded"] #nutritionView{
+    --nutrition-left-panel-extension:calc(max(14px, calc(50vw - 770px)) + 18px + clamp(6px, 1.4vw, 18px) - 50px);
+  }
+  html[data-sidebar-state="expanded"] #nutritionView :is(
+    .nutrition-tabs,
+    .nutrition-food-filters,
+    .nutrition-inventory-filters,
+    .nutrition-recipe-filter-system,
+    .nutrition-overview-profile-panel,
+    .nutrition-overview-plan-panel,
+    [data-panel="overview-statistics"],
+    [data-panel="food-categories"],
+    .nutrition-food-main,
+    [data-panel="inventory-locations"],
+    [data-panel="inventory-main"],
+    .nutrition-recipe-main,
+    .nutrition-plan-content,
+    .nutrition-page[data-nutrition-tab="statistics"] .nutrition-dashboard-grid>div
+  ){
+    margin-left:calc(0px - var(--nutrition-left-panel-extension));
+    width:calc(100% + var(--nutrition-left-panel-extension));
+  }
+}
 .nutrition-plan-main-panel{padding-bottom:16px}
 .nutrition-plan-content{display:grid;min-width:0;gap:14px}
 .nutrition-plan-week-head{justify-content:center;min-height:34px;margin-bottom:10px}
@@ -407,6 +434,20 @@
 .nutrition-plan-main-panel .nutrition-plan-segment-day.is-drop-target{background:#e6f3df;box-shadow:inset 0 0 0 2px var(--n-green)}
 .nutrition-plan-main-panel .nutrition-plan-segment-meals{display:grid;align-content:start;gap:5px;min-width:0}
 .nutrition-plan-main-panel .nutrition-plan-meal{display:grid;grid-template-columns:32px minmax(0,1fr) 7px;align-items:center;gap:5px;width:100%;min-height:43px;border:1px solid rgba(103,91,72,.14);border-radius:9px;padding:4px;background:#fff;color:#352f28;text-align:left;box-shadow:0 2px 6px rgba(51,43,32,.035);cursor:grab}
+.nutrition-plan-main-panel .nutrition-plan-meal-row{position:relative;min-width:0}.nutrition-plan-main-panel .nutrition-plan-meal-remove{position:absolute;top:3px;right:3px;display:grid;width:21px;height:21px;place-items:center;border:0;border-radius:5px;padding:0;background:rgba(255,247,245,.96);color:#963f35;box-shadow:0 0 0 1px rgba(150,63,53,.18);cursor:pointer}.nutrition-plan-main-panel .nutrition-plan-meal-remove:hover,.nutrition-plan-main-panel .nutrition-plan-meal-remove:focus-visible{background:#fbe4df;outline:2px solid rgba(150,63,53,.25)}.nutrition-plan-main-panel .nutrition-plan-meal-remove .nutrition-svg-icon{width:13px;height:13px}.nutrition-plan-main-panel .nutrition-plan-meal.selected .nutrition-plan-stock{align-self:end;margin-bottom:2px}
+.nutrition-stock-quantity{display:grid;gap:3px;min-width:130px;max-width:200px;font-variant-numeric:tabular-nums}
+.nutrition-stock-quantity strong{font-size:.7rem}.nutrition-stock-quantity small{font-size:.62rem;color:var(--n-muted)}
+.nutrition-stock-quantity-track{display:flex;overflow:hidden;height:5px;margin-top:3px;border-radius:5px;background:#e9e6df}
+.nutrition-stock-quantity-track i{height:100%;flex-shrink:0}.nutrition-stock-quantity-reserved{background:#c8ad79}.nutrition-stock-quantity-free{background:#91ad88}
+.nutrition-plan-main-panel .nutrition-plan-meal{grid-template-columns:32px minmax(0,1fr) 18px}
+.nutrition-plan-main-panel .nutrition-plan-meal-available{background:#f4f8f1}
+.nutrition-plan-main-panel .nutrition-plan-meal-missing{background:#fcf0ee;border-color:rgba(165,91,78,.22)}
+.nutrition-plan-main-panel .nutrition-plan-meal-unknown{background:#fff}
+.nutrition-plan-availability-icon{display:grid;place-items:center;width:18px;height:18px;color:var(--n-muted)}
+.nutrition-plan-availability-icon .nutrition-svg-icon{width:100%;height:100%}
+.nutrition-plan-meal-available .nutrition-plan-availability-icon{color:#64835b}.nutrition-plan-meal-missing .nutrition-plan-availability-icon{color:#aa685d}
+.nutrition-plan-meal.selected .nutrition-plan-availability-icon{width:16px;height:16px;align-self:end;transform:translateY(2px)}
+.nutrition-plan-stock-unknown{background:#999b92;box-shadow:0 0 0 3px rgba(130,132,122,.12)}
 .nutrition-plan-main-panel .nutrition-plan-meal:active{cursor:grabbing}
 .nutrition-plan-main-panel .nutrition-plan-meal.selected{outline:2px solid rgba(88,122,82,.55);outline-offset:-1px}
 .nutrition-plan-main-panel .nutrition-plan-meal.is-dragging{opacity:.45}
@@ -554,4 +595,5 @@
 @media(max-width:480px){.nutrition-inventory-quantity-row{grid-template-columns:1fr}}
 .nutrition-statistics-note{margin:0;border-radius:9px;padding:10px 13px;background:var(--n-green-soft);color:#496644;font-size:.72rem}
 .nutrition-statistics-empty{margin:0;color:var(--n-muted);font-size:.73rem;line-height:1.5}
+.nutrition-goal-form{display:grid;gap:10px}.nutrition-goal-form>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.nutrition-goal-form label{display:grid;gap:4px;min-width:0;color:var(--n-muted);font-size:.68rem;font-weight:700}.nutrition-goal-form input{width:100%;min-width:0;height:36px;border:1px solid var(--n-border);border-radius:8px;padding:0 8px;background:#fff;color:#352f28}.nutrition-goal-form button{justify-self:start}.nutrition-goal-row{display:grid;gap:5px;margin-top:12px}.nutrition-goal-row>div:first-child{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;font-size:.71rem}.nutrition-goal-row span{color:var(--n-muted)}.nutrition-goal-row b{color:var(--n-green)}.nutrition-goal-row small{color:var(--n-muted)}.nutrition-goal-row .nutrition-progress-track{height:6px}.nutrition-goal-week{margin-top:15px;border-top:1px solid var(--n-border)}@media(max-width:520px){.nutrition-goal-form>div{grid-template-columns:1fr}.nutrition-goal-row>div:first-child{grid-template-columns:1fr auto}.nutrition-goal-row span{grid-row:2;grid-column:1/-1}}
 .nutrition-statistics-mode{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.nutrition-statistics-mode button{border:1px solid var(--n-border);border-radius:9px;padding:8px 12px;background:#fff;color:inherit;font-size:.73rem;font-weight:750;cursor:pointer}.nutrition-statistics-mode button.active{border-color:var(--n-green);background:var(--n-green-soft);color:var(--n-green)}.nutrition-intake-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-bottom:1px solid var(--n-border);padding:9px 0;font-size:.72rem}.nutrition-intake-row>div:first-child{display:grid;gap:3px;min-width:0}.nutrition-intake-row>div:first-child span{color:var(--n-muted);font-size:.66rem}.nutrition-intake-row-actions{grid-column:1/-1;display:flex;gap:6px}.nutrition-intake-row-actions .nutrition-btn{padding:5px 9px;font-size:.65rem}.nutrition-intake-recipe-name{margin:6px 0 13px;color:var(--n-muted);font-size:.76rem}.nutrition-intake-form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}

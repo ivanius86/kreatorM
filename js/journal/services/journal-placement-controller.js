@@ -57,7 +57,9 @@
       if (this.active || (event.button != null && event.button !== 0) || event.isPrimary === false) return;
       const context = this.getContext();
       if (!context) return;
-      if (!direct) event.preventDefault();
+      // This controller already selects/focuses the photo. Native mouse
+      // selection or dragging must not interrupt its first pointer gesture.
+      event.preventDefault();
       event.stopPropagation();
       button.focus({ preventScroll: true });
       this.active = { ...context, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
@@ -78,12 +80,13 @@
         rotation, allowOverflow,
         minWidth: Math.min(context.minWidth, rect.width), minHeight: Math.min(context.minHeight, rect.height)
       });
-      if (context.node.type.name === "journal_image") return geometry().fitPhoto(next, rotation, context.pageWidth, context.pageHeight);
+      if (context.node.type.name === "journal_image") return geometry().fitPhoto(next, rotation, context.pageWidth, context.pageHeight, root.MentorJournalData.PhotoFrames.get(context.node.attrs.frameKey));
       return rotation && !allowOverflow ? geometry().fitRotated(next, rotation, context.pageWidth, context.pageHeight) : next;
     }
     calculate(event) {
       const a = this.active;
-      return this.rectangle(a, (event.clientX - a.startX) / a.pageWidth, (event.clientY - a.startY) / a.pageHeight);
+      const scale = a.scale || 1;
+      return this.rectangle(a, (event.clientX - a.startX) / (a.pageWidth * scale), (event.clientY - a.startY) / (a.pageHeight * scale));
     }
     move(event) {
       if (!this.active || event.pointerId !== this.active.pointerId) return;

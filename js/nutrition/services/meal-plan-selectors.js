@@ -98,12 +98,14 @@
       entry,
       nutrition: recipeNutrition(recipeMap.get(entry.recipeId), entry.servings, overrides)
     }));
-    const values = {}, known = {};
+    const values = {}, partialValues = {}, known = {};
     NUTRIENTS.forEach((code) => {
       known[code] = rows.length > 0 && rows.every((row) => row.nutrition.known[code]);
       values[code] = known[code] ? round(rows.reduce((sum, row) => sum + row.nutrition.values[code], 0), code === "energyKcal" ? 0 : 1) : null;
+      const observed = rows.map((row) => row.nutrition.partialValues[code]).filter((value) => value !== null);
+      partialValues[code] = observed.length ? round(observed.reduce((sum, value) => sum + value, 0), code === "energyKcal" ? 0 : 1) : null;
     });
-    return { mealCount: rows.length, values, known, rows };
+    return { mealCount: rows.length, values, partialValues, known, rows };
   }
 
   function micronutrientStatus(percent) {
@@ -159,6 +161,7 @@
         code: definition.code,
         group: definition.group,
         amount,
+        partialAmount: observations[definition.code] > 0 ? round(totals[definition.code], 2) : null,
         unit: definition.unit,
         dailyReference: Number(definition.dailyReference),
         percent,

@@ -1,6 +1,28 @@
 /* This slot exists in every mode. Showing tools never changes book geometry. */
-#journalBookPrototype .journal-book-workspace { position: relative; left: var(--journal-center-offset, 0px); padding-top: 56px; min-width: 0; }
+#journalBookPrototype .journal-book-workspace {
+  --journal-toolbar-travel: 60px;
+  --journal-toolbar-height: 40px;
+  --journal-symbol-open-offset-y: 9px; /* Shared adjustment: positive lowers the open symbol. */
+  --journal-toolbar-motion-distance: calc(var(--journal-toolbar-travel) - var(--journal-symbol-open-offset-y));
+  --journal-toolbar-group-offset-y: -13px;
+  --journal-toolbar-closed-offset-y: 10px;
+  --journal-toolbar-symbol-width: 144px;
+  --journal-toolbar-symbol-height: 64px;
+  position: relative; isolation: isolate; left: var(--journal-center-offset, 0px); padding-top: 108px;
+  min-width: 0; width: var(--journal-workspace-width, 100%); margin-inline: auto;
+  zoom: var(--journal-workspace-scale, 1);
+}
 #journalBookPrototype .journal-editor-shell { display: contents; }
+#journalBookPrototype .journal-book-workspace:has(.journal-book-stage:is([data-book-state="opening"], [data-book-state="open"])) {
+  --journal-open-manual-offset: -20px;
+}
+#journalBookPrototype :is(.journal-book-stage, .journal-shell-top-tools, .journal-toolbar-pen, .journal-toolbar-backplate, .journal-toolbar-support, .journal-direct-actions) {
+  translate: calc(var(--journal-composition-offset, 0px) + var(--journal-open-manual-offset, 0px) / var(--journal-workspace-scale, 1)) 0;
+}
+#journalBookPrototype .journal-shell-context { translate: calc(var(--journal-composition-offset, 0px) + var(--journal-open-manual-offset, 0px) / var(--journal-workspace-scale, 1)) 0; }
+#journalBookPrototype [data-journal-layout="direct"] .journal-book-stage[data-book-state="open"] {
+  translate: calc(var(--journal-composition-offset, 0px) + var(--journal-open-manual-offset, 0px) / var(--journal-workspace-scale, 1) / var(--journal-direct-scale, 1)) 0;
+}
 #journalBookPrototype .journal-editor-shell button,
 #journalBookPrototype .journal-editor-shell select {
   box-sizing: border-box;
@@ -19,7 +41,7 @@
 #journalBookPrototype .journal-editor-shell :is(input, select, textarea, canvas[tabindex]):focus-visible { outline: 2px solid #715324; outline-offset: 2px; }
 #journalBookPrototype .journal-shell-format :is(button, input, select):focus-visible { outline-offset: -2px; }
 #journalBookPrototype .journal-editor-shell svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-#journalBookPrototype .journal-shell-top-tools { position: absolute; top: 8px; left: var(--journal-book-center, 50%); transform: translateX(-50%); width: max-content; max-width: var(--journal-tools-max-width, 100%); display: flex; align-items: center; gap: 6px; z-index: 4; }
+#journalBookPrototype .journal-shell-top-tools { position: absolute; top: calc(var(--journal-book-top, 56px) + var(--journal-toolbar-art-inset, 0px) - var(--journal-toolbar-height) - 2px + var(--journal-toolbar-group-offset-y)); left: var(--journal-tools-center, var(--journal-book-center, 50%)); transform: translateX(-50%); width: max-content; max-width: var(--journal-tools-max-width, 100%); display: flex; align-items: center; gap: 6px; z-index: 4; }
 #journalBookPrototype .journal-shell-creation { flex: 0 0 40px; width: 40px; }
 #journalBookPrototype .journal-shell-creation button { width: 40px; height: 40px; }
 #journalBookPrototype .journal-shell-creation [data-shell-tool] { display: none; }
@@ -33,9 +55,10 @@
 #journalBookPrototype .journal-shell-nav-toggle span { display: none; }
 #journalBookPrototype .journal-shell-navigation,
 #journalBookPrototype .journal-shell-context { box-sizing: border-box; min-width: 0; max-width: 100%; margin: 10px auto 14px; padding: 14px; border: 1px solid #b4976266; border-radius: 10px; background: #fff7e9f7; box-shadow: 0 8px 24px #61462212; color: var(--ink); font: 12px/1.5 var(--font-sans); }
-#journalBookPrototype .journal-shell-context { width: min(100%, 390px); max-height: min(400px, 55svh); overflow-y: auto; z-index: 6; }
-#journalBookPrototype .journal-shell-navigation { position: absolute; right: 0; top: 56px; width: min(100%, 300px); margin: 0; max-height: min(500px, calc(100svh - 260px)); overflow-y: auto; overscroll-behavior: contain; z-index: 5; }
-#journalBookPrototype .journal-shell-context { position: absolute; left: 0; top: 56px; margin: 0; }
+#journalBookPrototype .journal-shell-context { width: min(100%, 390px); max-height: min(400px, calc(.55 * var(--journal-workspace-height-reference, 900px))); overflow-y: auto; z-index: 6; }
+#journalBookPrototype .journal-shell-navigation { position: absolute; right: 0; top: 56px; width: min(100%, 300px); margin: 0; max-height: min(500px, calc(var(--journal-workspace-height-reference, 900px) - 260px)); overflow-y: auto; overscroll-behavior: contain; z-index: 5; }
+/* Tool dialogs overlay the pages without adding a row below the book. */
+#journalBookPrototype .journal-shell-context { position: absolute; left: var(--journal-book-center, 50%); top: calc(var(--journal-book-top, 108px) + 20px); transform: translateX(-50%); margin: 0; }
 #journalBookPrototype .journal-shell-spreads { display: grid; gap: 4px; max-height: 160px; overflow-y: auto; overscroll-behavior: contain; }
 #journalBookPrototype .journal-shell-spreads button { width: 100%; text-align: start; padding: 5px; overflow-wrap: anywhere; }
 #journalBookPrototype .journal-shell-section-title { display: grid; gap: 4px; margin-block: 10px; }
@@ -72,13 +95,168 @@
 /* A narrow screen retains an in-bounds menu below its button. */
 #journalBookPrototype [data-navigation-placement="compact"] .journal-shell-nav-toggle { top: var(--journal-book-top, 56px); }
 #journalBookPrototype [data-navigation-placement="compact"] .journal-shell-navigation { top: calc(var(--journal-book-top, 56px) + 46px); }
-#journalBookPrototype [data-shell-layout="wide"] .journal-shell-context { position: absolute; top: 128px; left: var(--journal-shell-context-left); width: 224px; margin: 0; }
 @media (hover: hover) and (pointer: fine) {
   #journalBookPrototype .journal-editor-shell button:not(:disabled):hover { border-color: #997744; box-shadow: inset 0 0 0 1px #99774430; }
 }
-@media (max-width: 680px) {
-  #journalBookPrototype .journal-editor-shell :is(input:not([type="color"]), select, textarea) { font-size: 16px; }
-}
 @media (pointer: coarse) {
   #journalBookPrototype :is(.journal-shell-context, .journal-shell-navigation) button { min-height: 44px; }
+}
+
+/* The top quill and formatting surface share the book's horizontal centre. */
+#journalBookPrototype .journal-editor-shell .journal-toolbar-pen {
+  --journal-symbol-offset-y: -5px; /* Negative moves up; positive moves down. */
+  position: absolute; top: calc(var(--journal-book-top, 108px) + var(--journal-toolbar-art-inset, 0px) - var(--journal-toolbar-symbol-height) + 32px + var(--journal-symbol-offset-y) + var(--journal-toolbar-group-offset-y));
+  left: var(--journal-tools-center, var(--journal-book-center, 50%)); z-index: 5;
+  width: var(--journal-toolbar-symbol-width); max-width: var(--journal-tools-max-width, 100%); height: var(--journal-toolbar-symbol-height); min-width: 44px; min-height: 44px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; box-shadow: none;
+  pointer-events: none;
+  transform: translate(-50%, var(--journal-toolbar-closed-offset-y)); filter: drop-shadow(0 2px 2px #28100688);
+  transition: transform 900ms cubic-bezier(.12,.85,.18,1), filter 160ms ease-out;
+}
+/* Keep the full ornament visible; its lower 30% passes clicks to formatting. */
+#journalBookPrototype .journal-editor-shell .journal-toolbar-pen:not(:disabled)::before {
+  content: ""; position: absolute; inset: 0 0 30%; pointer-events: auto;
+}
+#journalBookPrototype .journal-editor-shell .journal-toolbar-pen[data-expanded="true"] {
+  transform: translate(-50%, calc(-1 * var(--journal-toolbar-motion-distance)));
+  transition: transform 620ms cubic-bezier(.5,0,.3,1), filter 160ms ease-out;
+}
+#journalBookPrototype[data-journal-restoring="true"] :is(.journal-toolbar-pen, .journal-shell-top-tools, .journal-toolbar-surface, .journal-toolbar-backplate, .journal-toolbar-support) { transition: none !important; }
+#journalBookPrototype .journal-editor-shell .journal-toolbar-pen svg { display: block; width: 100%; height: 100%; margin: 0; pointer-events: none; }
+#journalBookPrototype .journal-editor-shell .journal-toolbar-pen:not(:disabled):hover { border: 0; background: transparent; box-shadow: none; filter: brightness(1.12) drop-shadow(0 0 5px #efbd5b99); }
+#journalBookPrototype .journal-editor-shell .journal-toolbar-pen:focus-visible { outline: 2px solid #edc878; outline-offset: 3px; }
+/* Skin < lower ornament < book. Controls keep their independent front layer. */
+#journalBookPrototype .journal-editor-shell :is(.journal-toolbar-backplate, .journal-toolbar-support) {
+  position: absolute; left: var(--journal-tools-center, var(--journal-book-center, 50%));
+  width: var(--journal-toolbar-measured-width, 572px); max-width: var(--journal-tools-max-width, 100%);
+  pointer-events: none; opacity: 1; visibility: hidden;
+  transform: translate(-50%, calc(var(--journal-toolbar-motion-distance) + var(--journal-toolbar-closed-offset-y)));
+  transition: transform 900ms cubic-bezier(.12,.85,.18,1), visibility 0s 900ms;
+}
+#journalBookPrototype .journal-editor-shell .journal-toolbar-support {
+  width: var(--journal-toolbar-symbol-width);
+  top: calc(var(--journal-book-top, 108px) + var(--journal-toolbar-art-inset, 0px) - 6px + var(--journal-toolbar-group-offset-y)); z-index: -2;
+}
+#journalBookPrototype .journal-editor-shell .journal-toolbar-backplate {
+  top: calc(var(--journal-book-top, 108px) + var(--journal-toolbar-art-inset, 0px) - var(--journal-toolbar-height) - 2px + var(--journal-toolbar-group-offset-y)); z-index: -3;
+  /* Keep the skin visible in Reading at the same retracted pose as the symbols. */
+  visibility: visible;
+  box-sizing: border-box; height: var(--journal-toolbar-height); border: 1px solid #d49a36; border-radius: 8px;
+  /* Warm leather sampled from the centre of the extended cover panel. */
+  background-color: #742c0e;
+  background-image: repeating-linear-gradient(17deg, #ffcf9309 0 1px, transparent 1px 4px), repeating-linear-gradient(102deg, #0000000d 0 1px, transparent 1px 3px), linear-gradient(180deg, #8b3d18, #742c0e 50%, #57210d);
+  box-shadow: inset 0 1px 0 #ffd77f73, inset 0 -1px 4px #39110655, 0 5px 14px #170d073d;
+}
+#journalBookPrototype .journal-shell-top-tools[data-expanded="true"] ~ :is(.journal-toolbar-backplate, .journal-toolbar-support),
+#journalBookPrototype:where(:has([data-panel="journal-pen-addon"][data-expanded="true"]:not([hidden]))) .journal-editor-shell :is(.journal-toolbar-backplate, .journal-toolbar-support) {
+  visibility: visible; transform: translate(-50%, 0);
+  transition: transform 620ms cubic-bezier(.5,0,.3,1), visibility 0s;
+}
+#journalBookPrototype .journal-editor-shell .journal-toolbar-support svg { display: block; width: 100%; height: auto; margin: 0; pointer-events: none; }
+/* Draw the moving panel behind the book inside this local stacking context.
+   Promote it after extraction so the book's transparent hit area cannot cover
+   its controls or dropdowns. Closing returns it behind the cover immediately. */
+#journalBookPrototype .journal-shell-top-tools { display: block; z-index: -1; transition: z-index 0s; }
+#journalBookPrototype .journal-shell-top-tools[data-expanded="true"],
+#journalBookPrototype:where(:has([data-panel="journal-pen-addon"][data-expanded="true"]:not([hidden]))) .journal-shell-top-tools {
+  z-index: 4; transition: z-index 0s 620ms;
+}
+/* A control used during extraction must expose its popup/native focus now. */
+#journalBookPrototype .journal-shell-top-tools[data-expanded="true"]:is(:focus-within, :has(button[aria-expanded="true"])) { z-index: 4; transition: none; }
+#journalBookPrototype .journal-shell-top-tools .journal-toolbar-surface {
+  box-sizing: border-box; display: flex; align-items: center; gap: 3px;
+  width: max-content; max-width: 100%; height: var(--journal-toolbar-height); padding: 3px 21px;
+  border: 1px solid transparent; border-radius: 8px; color: #f3ce83; background: transparent; box-shadow: none;
+  opacity: 1; transform: translateY(calc(var(--journal-toolbar-motion-distance) + var(--journal-toolbar-closed-offset-y))); visibility: hidden;
+  transition: transform 900ms cubic-bezier(.12,.85,.18,1), visibility 0s 900ms;
+}
+/* A pending manual exit disables controls immediately, while its open cover
+   retains the surface until the save succeeds. Pen close still starts both now. */
+#journalBookPrototype .journal-shell-top-tools[data-expanded="true"] .journal-toolbar-surface,
+#journalBookPrototype:where(:has([data-panel="journal-pen-addon"][data-expanded="true"]:not([hidden]))) .journal-shell-top-tools .journal-toolbar-surface {
+  transform: translateY(0); visibility: visible;
+  transition: transform 620ms cubic-bezier(.5,0,.3,1), visibility 0s;
+}
+#journalBookPrototype .journal-shell-top-tools .journal-shell-creation { display: none; }
+#journalBookPrototype .journal-shell-top-tools .journal-shell-format { flex: 1 1 auto; width: auto; min-width: 0; height: 32px; padding: 0; gap: 2px; overflow: visible; background: transparent; border-radius: 0; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-rail { display: flex; flex: 1 1 auto; align-items: center; gap: 1px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-rail::-webkit-scrollbar { display: none; }
+/* Add 20px to the panel at its centre, leaving room for the ornament's tip. */
+#journalBookPrototype .journal-shell-top-tools .journal-format-rail button[data-journal-rich-command="alignment"][data-rich-arg="left"] { margin-inline-start: 20px; }
+#journalBookPrototype .journal-shell-top-tools :is(button, select) {
+  flex: 0 0 auto; box-sizing: border-box; width: 26px; min-width: 26px; height: 30px; min-height: 30px;
+  padding: 0 4px; border: 0; border-radius: 4px; color: #f3ce83; background: transparent;
+  font: 600 13px var(--font-sans); box-shadow: none;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+#journalBookPrototype .journal-shell-top-tools .journal-shell-creation button { width: 28px; }
+#journalBookPrototype .journal-shell-top-tools svg { width: 15px; height: 15px; stroke-width: 1.7; }
+#journalBookPrototype .journal-shell-top-tools :is(b, i, u) { font-family: Georgia, "Times New Roman", serif; font-size: 15px; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-style-toggle { display: flex; align-items: center; justify-content: center; gap: 2px; width: 33px; font: 600 19px Georgia, serif; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-style-toggle svg { width: 10px; height: 10px; margin: 0; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-more-toggle { width: 28px; font-size: 23px; line-height: 1; }
+#journalBookPrototype .journal-shell-top-tools select { width: 82px; max-width: 82px; font-size: 11px; padding: 0 1px; color-scheme: dark; }
+#journalBookPrototype .journal-shell-top-tools [data-journal-rich-value="fontSize"] { width: 48px; max-width: 48px; }
+#journalBookPrototype .journal-shell-top-tools select option { color: #f3ce83; background: #63260d; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-divider { flex: 0 0 1px; width: 1px; height: 16px; margin: 0 3px; background: #bd995b38; }
+#journalBookPrototype .journal-shell-top-tools button:is([aria-pressed="true"], [aria-expanded="true"]) { color: #ffe1a0; background: #bc914c30; box-shadow: inset 0 -1px 0 #dbb46e80; }
+#journalBookPrototype .journal-shell-top-tools :is(button, select, input):focus-visible { outline: 2px solid #edc878; outline-offset: -2px; background-color: #bc914c25; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-popup {
+  position: absolute; box-sizing: border-box; top: calc(var(--journal-toolbar-height) + 6px); left: 0; z-index: 7;
+  display: grid; gap: 3px; width: 180px; max-width: 100%; max-height: min(360px, calc(.6 * var(--journal-workspace-height-reference, 900px)));
+  overflow-y: auto; overscroll-behavior: contain; padding: 7px; border: 1px solid #d49a36; border-radius: 8px;
+  color: #f3ce83; background: linear-gradient(135deg, #7e3313, #59200c); box-shadow: inset 0 1px 0 #ffd77f40, 0 8px 22px #10090666;
+  font: 12px/1.4 var(--font-sans); color-scheme: dark;
+}
+#journalBookPrototype .journal-shell-top-tools .journal-format-more-popup { left: auto; right: 0; width: 240px; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-popup button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; height: auto; padding: 6px 8px; text-align: start; font-size: 12px; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-popup svg { flex: 0 0 15px; margin: 0; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-popup small { padding: 6px 8px 2px; border-top: 1px solid #bd995b38; color: #bfa16a; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-color { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; }
+#journalBookPrototype .journal-shell-top-tools .journal-format-color input { box-sizing: border-box; width: 32px; height: 28px; border: 1px solid #b9955359; border-radius: 4px; padding: 2px; background: transparent; cursor: pointer; }
+#journalBookPrototype .journal-editor-shell .journal-format-tooltip { position: absolute; z-index: 8; transform: translate(-50%, -100%); max-width: min(280px, var(--journal-tools-max-width, 100%)); width: max-content; padding: 5px 9px; border: 1px solid #d49a36; border-radius: 5px; color: #f3ce83; background: #57210df5; box-shadow: 0 4px 10px #10090655; font: 11px/1.4 var(--font-sans); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+@media (hover: hover) and (pointer: fine) {
+  #journalBookPrototype .journal-shell-top-tools :is(button, select):not(:disabled):hover { color: #ffe6b1; background-color: #c89c5229; border-color: transparent; box-shadow: inset 0 0 0 1px #c69b4d24; }
+}
+/* Keep selected symbols legible on their light selection background. */
+#journalBookPrototype .journal-shell-top-tools button:is([aria-pressed="true"], [aria-expanded="true"]):not(:disabled),
+#journalBookPrototype .journal-shell-top-tools select:not(:disabled):focus,
+#journalBookPrototype .journal-shell-top-tools select option:checked {
+  color: #4a2c16;
+  background-color: #ead7b1;
+}
+/* This variant is selected by the reference layout, not the current window. */
+#journalBookPrototype .journal-book-workspace[data-toolbar-size="compact"] { --journal-toolbar-height: 30px; --journal-toolbar-symbol-width: 96px; --journal-toolbar-symbol-height: 44px; }
+#journalBookPrototype [data-toolbar-size="compact"] .journal-toolbar-surface { padding: 2px 8px; }
+#journalBookPrototype [data-toolbar-size="compact"] .journal-shell-format { height: 24px; }
+#journalBookPrototype [data-toolbar-size="compact"] .journal-format-rail :is(button, select),
+#journalBookPrototype [data-toolbar-size="compact"] .journal-format-more-toggle { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding-inline: 2px; }
+#journalBookPrototype [data-toolbar-size="compact"] .journal-shell-top-tools svg { width: 12px; height: 12px; }
+#journalBookPrototype [data-toolbar-size="compact"] .journal-shell-top-tools :is(b, i, u) { font-size: 13px; }
+#journalBookPrototype [data-toolbar-size="compact"] .journal-shell-top-tools select { width: 64px; max-width: 64px; }
+#journalBookPrototype [data-toolbar-size="compact"] .journal-shell-top-tools [data-journal-rich-value="fontSize"] { width: 40px; max-width: 40px; }
+#journalBookPrototype [data-toolbar-size="compact"] .journal-format-style-toggle { width: 28px; font-size: 17px; }
+#journalBookPrototype [data-toolbar-size="compact"] .journal-format-more-toggle { font-size: 20px; }
+/* Direct editing keeps the familiar commands in a full-size, scrollable row. */
+#journalBookPrototype [data-journal-layout="direct"] :is(.journal-toolbar-backplate, .journal-toolbar-support) { display: none; }
+#journalBookPrototype [data-journal-layout="direct"] .journal-shell-top-tools {
+  position: relative; grid-row: 2; justify-self: center; top: auto; left: auto; width: min(100%, var(--journal-direct-page-width)); max-width: none;
+  margin-bottom: 8px; transform: none; z-index: 4;
+}
+#journalBookPrototype [data-journal-layout="direct"] .journal-shell-top-tools[data-expanded="false"] { display: none; }
+#journalBookPrototype [data-journal-layout="direct"] .journal-toolbar-surface {
+  width: 100%; height: 48px; padding: 2px 4px; background: #742c0e; border-color: #d49a36;
+}
+#journalBookPrototype [data-journal-layout="direct"] .journal-shell-creation { display: block; flex-basis: 44px; width: 44px; }
+#journalBookPrototype [data-journal-layout="direct"] .journal-shell-format { height: 44px; }
+#journalBookPrototype [data-journal-layout="direct"] .journal-toolbar-surface :is(button, select) { height: 44px; min-height: 44px; min-width: 44px; }
+#journalBookPrototype [data-journal-layout="direct"] .journal-toolbar-surface select { font-size: 16px; }
+#journalBookPrototype [data-journal-layout="direct"] .journal-format-rail button[data-journal-rich-command="alignment"][data-rich-arg="left"] { margin-inline-start: 0; }
+#journalBookPrototype [data-journal-layout="direct"] .journal-format-popup { top: 54px; }
+#journalBookPrototype [data-journal-layout="direct"] :is(.journal-shell-nav-toggle, .journal-shell-navigation) { right: max(0px, calc((100% - var(--journal-direct-page-width)) / 2)); }
+#journalBookPrototype [data-journal-layout="direct"] .journal-shell-nav-toggle { top: 0; height: 44px; }
+#journalBookPrototype [data-journal-layout="direct"] .journal-shell-navigation { top: 50px; }
+@media (prefers-reduced-motion: reduce) {
+  #journalBookPrototype .journal-shell-top-tools .journal-toolbar-surface,
+  #journalBookPrototype .journal-shell-top-tools[data-expanded="true"] .journal-toolbar-surface { transition: none; }
 }

@@ -106,3 +106,14 @@ test("package size follows food defaults for liquids and countable foods; missin
   await assert.rejects(root.MentorInventoryService.saveBatch({ foodId: "rice", locationId: "location_fridge", quantity: "2", unit: "jar", packageSize: "", packageUnit: "g" }), (error) => error.code === "INVENTORY_VALIDATION_FAILED" && error.details.some((item) => item.field === "packageSize"));
   assert.deepEqual(snapshot(), before);
 });
+
+test("new stock defaults expiry to local today while editing keeps the saved expiry", async () => {
+  const { root } = setup();
+  const fresh = root.MentorNutritionInventoryFormUI.blank("rice");
+  assert.equal(fresh.expiryDate, fresh.purchaseDate);
+  assert.equal(fresh.expiryDate, fresh.addedAt);
+  const saved = await root.MentorInventoryService.saveBatch({ foodId:"rice", locationId:"location_fridge", quantity:100, unit:"g" });
+  const state = {};
+  root.MentorNutritionInventoryFormUI.open(state, saved.id);
+  assert.equal(state.inventoryForm.draft.expiryDate, "");
+});

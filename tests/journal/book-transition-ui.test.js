@@ -49,7 +49,7 @@ test("book blends only closed/open images continuously and reverses with stable 
   ui.action("open"); await ui.until(() => ui.api.getSnapshot().state === "open");
   assert.equal(clasp.hidden, false); assert.equal(clasp.disabled, false);
   assert.equal(footer.hidden, true); assert.equal(ui.window.document.activeElement, ui.q('[data-journal-action="pen-cover"]'));
-  assert.equal(ui.q('[data-journal-shell-action="navigation"]').hidden, false);
+  assert.equal(ui.q('[data-journal-shell-action="navigation"]').hidden, true);
   assert.equal(clasp.getAttribute("aria-label"), "Zatvori knjigu");
   assert.equal(ui.q("#journalClaspTip").textContent, "Zatvori knjigu");
   ui.language("en"); assert.equal(clasp.getAttribute("aria-label"), "Close book");

@@ -37,7 +37,7 @@
     return {
       foodId: foodId || "", locationId: defaults.locationId, quantity: "", unit: defaults.unit,
       packageCount: "", packageSize: "", packageUnit: defaults.unit, packageType: null,
-      purchaseDate: today, addedAt: today, expiryDate: "", openedDate: "",
+      purchaseDate: today, addedAt: today, expiryDate: today, openedDate: "",
       storageState: "", sourceType: "", storeId: "", storeName: "", totalPrice: "", currency: "EUR", note: "", status: "available"
     };
   }

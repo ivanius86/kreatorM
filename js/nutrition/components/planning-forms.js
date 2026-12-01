@@ -7,6 +7,17 @@
   const foodName = (food) => window.MentorNutritionInventoryFormUI.foodName(food);
   const option = (value, label, current) => `<option value="${esc(value)}" ${String(value) === String(current) ? "selected" : ""}>${esc(label)}</option>`;
   const mealOptions = (current) => ["breakfast", "lunch", "dinner", "snack"].map((value) => option(value, t(value, value), current)).join("");
+  function ingredientFoodControl(item, index, form) {
+    const selected = item.foodId ? window.MentorFoodRepository.getById(item.foodId) : null;
+    const value = form.ingredientSearch[index] === undefined ? selected ? foodName(selected) : "" : form.ingredientSearch[index];
+    const listId = `nutrition-recipe-ingredient-options-${index}`;
+    return `<div class="nutrition-ingredient-combobox" data-recipe-ingredient-combobox data-index="${index}">
+      <input type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listId}" autocomplete="off"
+        data-recipe-ingredient-search data-index="${index}" value="${esc(value)}"
+        placeholder="${esc(t("ingredientSearch", "Search or choose an ingredient"))}" aria-label="${esc(t("ingredientSearch", "Search or choose an ingredient"))}">
+      <div id="${listId}" class="nutrition-ingredient-options" role="listbox" hidden></div>
+    </div>`;
+  }
   const imageValue = (recipe) => recipe?.image || { imageType: "none", imageUrl: null, localImageId: null, thumbnailId: null };
   const metadataValue = (recipe) => window.MentorRecipeFilterService.normalizeMetadata(recipe?.filterMetadata);
 
@@ -17,7 +28,7 @@
     return `<small class="nutrition-field-error">${esc(t(key, "Invalid image."))}</small>`;
   }
 
-  function openRecipe(state, id) {
+  function openRecipe(state, id, options = {}) {
     const recipe = id ? window.MentorPlanningRepository.getRecipeById(id) : null;
     state.recipeForm = {
       originalId: recipe?.id || null,
@@ -30,9 +41,10 @@
         image: imageValue(null),
         imageMeta: null,
         filterMetadata: metadataValue(null),
-        ingredients: [{ foodId: "", quantity: "", unit: "g" }]
+        ingredients: [{ foodId: options.foodId || "", quantity: "", unit: "g" }]
       },
       errors: [],
+      ingredientSearch: [],
       saving: false,
       previewUrl: null,
       originalImage: JSON.parse(JSON.stringify(imageValue(recipe)))
@@ -46,9 +58,6 @@
     const d = form.draft;
     const image = imageValue(d), imageMode = image.imageType || "none";
     const imageSource = form.previewUrl || (imageMode === "url" ? image.imageUrl : "");
-    const foods = window.MentorFoodRepository.getAll()
-      .filter((food) => food.status !== "archived")
-      .sort((a, b) => foodName(a).localeCompare(foodName(b)));
 
     return `<div class="nutrition-modal-backdrop" data-action="recipe-form-cancel"></div>
       <section class="nutrition-inventory-dialog nutrition-planning-dialog" role="dialog" aria-modal="true">
@@ -90,10 +99,7 @@
               <legend>${esc(t("ingredients", "Ingredients"))}</legend>
               <div class="nutrition-planning-ingredients">
                 ${d.ingredients.map((item, index) => `<div class="nutrition-planning-ingredient">
-                  <select data-recipe-ingredient-field="foodId" data-index="${index}">
-                    <option value="">&mdash;</option>
-                    ${foods.map((food) => option(food.id, foodName(food), item.foodId)).join("")}
-                  </select>
+                  ${ingredientFoodControl(item, index, form)}
                   <input type="number" min="0" step="any" data-recipe-ingredient-field="quantity" data-index="${index}" value="${esc(item.quantity)}">
                   <select data-recipe-ingredient-field="unit" data-index="${index}">
                     ${window.MentorInventoryService.ALLOWED_UNITS.map((unit) => option(unit, window.MentorInventoryService.ALLOWED_PACKAGE_TYPES.includes(unit) ? components().t(`inventory.packageTypes.${unit}`, unit) : unit, item.unit)).join("")}
@@ -134,13 +140,14 @@
   function renderMeal(state) {
     const form = state.mealPlanForm;
     const d = form.draft;
-    const recipes = window.MentorPlanningRepository.getRecipes();
+    const recipes = window.MentorPlanningRepository.getRecipes().filter((recipe) => !recipe.archivedAt || recipe.id === d.recipeId && form.originalId);
+    const recipeArchived = form.errors.some((item) => item.code === "recipeArchived");
 
     return `<div class="nutrition-modal-backdrop" data-action="meal-form-cancel"></div>
       <section class="nutrition-simple-dialog" role="dialog" aria-modal="true">
         <form data-meal-plan-form novalidate>
           <h2>${esc(t(form.originalId ? "editMeal" : "addMeal", "Add meal"))}</h2>
-          ${form.copyError ? `<div class="nutrition-notice nutrition-notice-error">${esc(t("copyTargetRequired", "Choose a different date or meal type for the copy."))}</div>` : form.errors.length ? `<div class="nutrition-notice nutrition-notice-error">${esc(t("validation", "Check the form."))}</div>` : ""}
+          ${form.copyError ? `<div class="nutrition-notice nutrition-notice-error">${esc(t("copyTargetRequired", "Choose a different date or meal type for the copy."))}</div>` : form.errors.length ? `<div class="nutrition-notice nutrition-notice-error">${esc(recipeArchived ? t("recipeArchivedError", "Restore this recipe before planning a new meal.") : t("validation", "Check the form."))}</div>` : ""}
           <label class="nutrition-form-field"><span>${esc(t("chooseRecipe", "Choose a recipe"))}</span><select data-meal-field="recipeId"><option value="">&mdash;</option>${recipes.map((recipe) => option(recipe.id, recipe.name, d.recipeId)).join("")}</select></label>
           <label class="nutrition-form-field"><span>${esc(t("plannedDate", "Meal date"))}</span><input type="date" data-meal-field="plannedDate" value="${esc(d.plannedDate)}"></label>
           <label class="nutrition-form-field"><span>${esc(t("mealType", "Meal type"))}</span><select data-meal-field="mealType">${mealOptions(d.mealType)}</select></label>

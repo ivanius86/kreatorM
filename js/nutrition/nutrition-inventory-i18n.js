@@ -141,11 +141,15 @@
 
   Object.assign(sr.planning, {
     morningSegment:"Jutarnji", daySegment:"Dnevni", eveningSegment:"Večernji",
-    reorderFailed:"Redosled obroka nije sačuvan."
+    reorderFailed:"Redosled obroka nije sačuvan.",
+    ingredientSearch:"Pretraži ili izaberi namirnicu", noIngredientMatches:"Nema namirnica za ovu pretragu.",
+    removeMealFromCalendar:"Ukloni {{meal}} iz plana"
   });
   Object.assign(en.planning, {
     morningSegment:"Morning", daySegment:"Daytime", eveningSegment:"Evening",
-    reorderFailed:"Meal order could not be saved."
+    reorderFailed:"Meal order could not be saved.",
+    ingredientSearch:"Search or choose an ingredient", noIngredientMatches:"No matching ingredients.",
+    removeMealFromCalendar:"Remove {{meal}} from the plan"
   });
   Object.assign(sr.planning, {
     availableIngredients:"Namirnice dostupne", clickToSeeMissing:"Kliknite za pregled",
@@ -164,5 +168,11 @@
   }
   Object.assign(sr.inventory.locationPanel, { remove:"Izbriši lokaciju", removeNamed:"Izbriši lokaciju: {{name}}", removeText:"Izbrisati lokaciju „{{name}}“? Ako ima namirnica, prvo ih premesti u drugu lokaciju.", removed:"Lokacija je izbrisana.", inUse:"Lokacija sadrži namirnice. Prvo ih premesti ili ukloni iz te lokacije.", lastRemaining:"Poslednja lokacija ne može da se izbriše. Prvo kreiraj drugu lokaciju.", removeFailed:"Lokacija nije izbrisana. Pokušaj ponovo." });
   Object.assign(en.inventory.locationPanel, { remove:"Delete location", removeNamed:"Delete location: {{name}}", removeText:"Delete location “{{name}}”? Move any items to another location first.", removed:"Location deleted.", inUse:"This location contains inventory. Move or remove its items first.", lastRemaining:"The last location cannot be deleted. Create another location first.", removeFailed:"Location could not be deleted. Please try again." });
+  Object.assign(sr.planning, { archiveRecipe:"Arhiviraj recept", restoreRecipe:"Vrati recept", archivedRecipes:"Arhivirani recepti", activeRecipes:"Aktivni recepti", recipeArchived:"Recept je arhiviran. Postojeći planovi su sačuvani.", recipeRestored:"Recept je vraćen u aktivnu biblioteku.", recipeArchivedError:"Vrati arhivirani recept pre planiranja novog obroka.", noArchivedRecipes:"Nema arhiviranih recepata." });
+  Object.assign(en.planning, { archiveRecipe:"Archive recipe", restoreRecipe:"Restore recipe", archivedRecipes:"Archived recipes", activeRecipes:"Active recipes", recipeArchived:"Recipe archived. Existing meal plans are preserved.", recipeRestored:"Recipe restored to the active library.", recipeArchivedError:"Restore the archived recipe before planning a new meal.", noArchivedRecipes:"No archived recipes." });
+  Object.assign(sr.planning, { deleteRecipe:"Izbriši recept", deleteRecipeTitle:"Izbrisati recept?", deleteRecipeText:"Trajno izbrisati recept „{{name}}“?", recipeDeleted:"Recept je izbrisan.", recipeInUse:"Recept je povezan sa planiranim obrokom ili zabeleženim unosom. Prvo ukloni te veze.", recipeDeleteFailed:"Recept nije izbrisan. Pokušaj ponovo." });
+  Object.assign(en.planning, { deleteRecipe:"Delete recipe", deleteRecipeTitle:"Delete recipe?", deleteRecipeText:"Permanently delete the recipe “{{name}}”?", recipeDeleted:"Recipe deleted.", recipeInUse:"This recipe is linked to a planned meal or recorded intake. Remove those links first.", recipeDeleteFailed:"Recipe could not be deleted. Please try again." });
+  Object.assign(sr.planning, { availabilityUnknown:"Dostupnost nije proverena", availabilityAvailable:"Svi sastojci su obezbeđeni", availabilityMissing:"Nedostaju sastojci" });
+  Object.assign(en.planning, { availabilityUnknown:"Availability not checked", availabilityAvailable:"All ingredients secured", availabilityMissing:"Ingredients missing" });
   merge("sr", sr); merge("en", en);
 })();

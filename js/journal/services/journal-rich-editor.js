@@ -10,6 +10,7 @@
       this.page = defaults(); this.geometry = null; this.anchor = 1; this.readingAnchor = null;
       this.frame = null; this.composing = false; this.pendingFollow = false;
       this.insertionContext = null;
+      this.activeColumn = null;
       this.imageReplacementGeneration = 0;
       this.mediaViews = new Set();
       this.hoveredPhotoId = null;
@@ -44,6 +45,7 @@
       this.document = pm().toRichDocument(document, { model: this.model });
       let state = pm().createState(this.document, { model: this.model });
       this.page = defaults(); this.geometry = null; this.anchor = 1;
+      this.activeColumn = null;
       this.readingAnchor = readingAnchor;
       // A bookmark made before the one-flow conversion may refer to its right fragment.
       const capture = this.document.legacyCapture;
@@ -58,6 +60,10 @@
           attributes: { class: "journal-rich-content", role: "textbox", "aria-multiline": "true" },
           dispatchTransaction: (transaction) => this.dispatch(transaction),
           transformPasted: pm().freshPastedSlice,
+          createSelectionBetween: (view, $anchor, $head) => {
+            const selection = view.state.selection;
+            return selection instanceof pm().PageSelection && $anchor.pos === selection.anchor && $head.pos === selection.head ? selection : null;
+          },
           nodeViews: {
             journal_image: (node) => this.createMediaView("ImageView", node),
             journal_symbol: (node) => this.createMediaView("SymbolView", node),
@@ -73,14 +79,17 @@
           },
           handleKeyDown: (_view, event) => {
             if (root.MentorJournalAVViews.isControlEvent(event)) return false;
+            const field = event.target.closest?.("input, textarea, select, [contenteditable]");
+            if (field && field !== this.view.dom) return false;
             const selected = this.getSelectedElement();
             if (!selected) return false;
             if (event.key === "Escape") { this.clearElementSelection(true); return true; }
             if (!event.ctrlKey && !event.metaKey && !event.altKey && ["Backspace", "Delete"].includes(event.key)) return this.elementAction("remove", selected);
             return false;
           },
-          handleScrollToSelection: () => { this.schedule(true); return true; },
+          handleScrollToSelection: () => { this.schedule(!(this.view?.state.selection instanceof pm().PageSelection)); return true; },
           handleDOMEvents: {
+            keydown: (_view, event) => this.handlePageSelectAll(event),
             compositionstart: () => { this.composing = true; return false; },
             compositionend: () => {
               this.composing = false;
@@ -101,6 +110,7 @@
     dispatch(transaction) {
       if (transaction.docChanged || transaction.selectionSet) this.placementController.cancel();
       const previous = this.view.state;
+      const previousColumn = this.activeColumn;
       const previousDocument = this.document;
       const previousReadingAnchor = this.readingAnchor;
       const previousBookmark = this.insertionContext?.bookmark;
@@ -113,11 +123,20 @@
         if (changed && this.insertionContext) this.insertionContext.bookmark = this.insertionContext.bookmark.map(result.mapping);
         if (changed && this.readingAnchor) this.readingAnchor = pm().mapContentAnchor(this.readingAnchor, previous.doc, result.state.doc, result.mapping);
         this.view.updateState(result.state);
+        if (transaction.selectionSet || changed) {
+          const column = transaction.getMeta("journalActiveColumn");
+          if (Number.isInteger(column)) this.activeColumn = column;
+          else if (result.state.selection instanceof pm().PageSelection) this.activeColumn = result.state.selection.column;
+          else if (this.geometry) {
+            try { this.activeColumn = this.columnFor(result.state.selection instanceof pm().NodeSelection ? result.state.selection.from : result.state.selection.head); } catch (_) { this.activeColumn = null; }
+          }
+        }
         this.document = next;
+        if (this.editable && Number.isInteger(previousColumn) && this.activeColumn !== previousColumn) this.leaveActivePage();
         this.projectMedia();
         if (changed) this.onChange(next);
         this.onError(null); this.notify();
-        if (changed || transaction.selectionSet) this.schedule(this.editable && this.view.hasFocus());
+        if (changed || transaction.selectionSet) this.schedule(!Number.isInteger(transaction.getMeta("journalActiveColumn")) && !(result.state.selection instanceof pm().PageSelection) && this.editable && this.view.hasFocus());
         return true;
       } catch (error) {
         this.document = previousDocument;
@@ -163,6 +182,7 @@
       const style = marks.find((mark) => mark.type.name === "textStyle")?.attrs || {};
       const block = state.selection.$from.parent;
       return { enabled: this.editable, bold: active("strong"), italic: active("em"), underline: active("underline"),
+        pageBlockRestricted: !this.canApplyPageBlocks("alignment"), pageStructureRestricted: !this.canApplyPageBlocks("quote"),
         fontFamily: style.fontFamily || "", fontSize: style.fontSize || "", color: style.color || "#4a2c16",
         block: block.type.name === "heading" ? `h${block.attrs.level}` : "paragraph", alignment: block.attrs.align || "left",
         canUndo: pm().commands.undo(state), canRedo: pm().commands.redo(state), selectedElement: this.getSelectedElement(),
@@ -175,15 +195,18 @@
     }
     captureInsertionContext() {
       if (!this.editable || !this.view || this.composing || this.view.composing) return false;
+      if (!this.hasActivePageSelection()) return false;
       this.insertionContext = { journalId: this.document.journalId, documentId: this.document.id, bookmark: this.view.state.selection.getBookmark() };
       return true;
     }
     clearInsertionContext() { this.imageReplacementGeneration++; this.cancelPlacement(); this.insertionContext = null; this.recorder?.cancel(); }
+    leaveActivePage() { if (!this.isPhotoFormOpen?.()) this.clearInsertionContext(); this.onActivePageChange?.(); }
     insertElement(type, options = {}) {
       const context = this.insertionContext;
       if (!this.editable || !this.view || !context || this.composing || this.view.composing || context.journalId !== this.document.journalId || context.documentId !== this.document.id) return false;
       try {
         const selection = context.bookmark.resolve(this.view.state.doc);
+        if (!this.canApplyPageBlocks(type, selection)) return false;
         const state = this.view.state.apply(this.view.state.tr.setSelection(selection));
         let accepted = true;
         const changed = pm().elements.insert(type, { level: 1, ...options })(state, (tr) => { accepted = this.dispatch(pm().closeHistory(tr)); }, this.view);
@@ -211,9 +234,20 @@
       return this.editable && selection instanceof pm().NodeSelection && ["journal_image", "journal_symbol", "journal_audio", "journal_video"].includes(selection.node.type.name) ? selection.node : null;
     }
     cancelPlacement() { this.layoutGeneration++; this.placementController.cancel(); }
+    renderedScale() {
+      const bounds = this.viewport.getBoundingClientRect();
+      const logicalWidth = parseFloat(root.getComputedStyle?.(this.viewport)?.width) || this.viewport.clientWidth;
+      return bounds.width > 0 && logicalWidth > 0 ? bounds.width / logicalWidth : (this.getScale?.() || 1);
+    }
+    columnAtScreenX(x, stride = this.geometry.stride) {
+      const left = this.viewport.getBoundingClientRect().left;
+      return layout().columnAt((x - left) / this.renderedScale(), 0, this.page.shift, stride);
+    }
     placementMetrics(view) {
-      if (!this.geometry || !this.viewport.clientHeight) return null;
-      return { anchorColumn: layout().columnAt(view.dom.getBoundingClientRect().left, this.viewport.getBoundingClientRect().left, this.page.shift, this.geometry.stride),
+      if (!this.geometry || !this.viewport.clientWidth || !this.viewport.clientHeight) return null;
+      const bounds = this.viewport.getBoundingClientRect();
+      if (bounds.width === 0 || bounds.height === 0) return null;
+      return { anchorColumn: this.columnAtScreenX(view.dom.getBoundingClientRect().left),
         pageWidth: this.geometry.stride - this.geometry.gap, pageHeight: this.viewport.clientHeight, stride: this.geometry.stride,
         viewportShift: this.page.shift, firstColumn: this.page.startPage - 1, visibleColumns: this.page.visibleColumns };
     }
@@ -223,13 +257,14 @@
     }
     initialImagePlacement(view, metrics) {
       if (view.node.attrs.placement) return { ...view.node.attrs.placement, allowOverflow: true,
-        rect: pm().Placement.fitPhoto(view.node.attrs.placement.rect, view.node.attrs.placement.rotation || 0, metrics.pageWidth, metrics.pageHeight) };
+        rect: pm().Placement.fitPhoto(view.node.attrs.placement.rect, view.node.attrs.placement.rotation || 0, metrics.pageWidth, metrics.pageHeight, root.MentorJournalData.PhotoFrames.get(view.node.attrs.frameKey)) };
       const bounds = view.face.dom.getBoundingClientRect(), viewport = this.viewport.getBoundingClientRect();
-      const width = Math.min(1, (bounds.width || metrics.pageWidth * .75) / metrics.pageWidth);
-      const height = Math.min(1, (bounds.height || width * metrics.pageWidth * 2 / 3) / metrics.pageHeight);
-      const x = Math.max(0, Math.min(1 - width, (bounds.left - viewport.left + metrics.viewportShift - metrics.anchorColumn * metrics.stride) / metrics.pageWidth));
-      const y = Math.max(0, Math.min(1 - height, (bounds.top - viewport.top) / metrics.pageHeight));
-      return { mode: "free", rect: pm().Placement.fitPhoto({ x, y, width, height }, 0, metrics.pageWidth, metrics.pageHeight), aspectRatioLocked: true, allowOverflow: true, reserveFlow: true };
+      const scale = this.renderedScale();
+      const width = Math.min(1, (bounds.width / scale || metrics.pageWidth * .75) / metrics.pageWidth);
+      const height = Math.min(1, (bounds.height / scale || width * metrics.pageWidth * 2 / 3) / metrics.pageHeight);
+      const x = Math.max(0, Math.min(1 - width, ((bounds.left - viewport.left) / scale + metrics.viewportShift - metrics.anchorColumn * metrics.stride) / metrics.pageWidth));
+      const y = Math.max(0, Math.min(1 - height, (bounds.top - viewport.top) / scale / metrics.pageHeight));
+      return { mode: "free", rect: pm().Placement.fitPhoto({ x, y, width, height }, 0, metrics.pageWidth, metrics.pageHeight, root.MentorJournalData.PhotoFrames.get(view.node.attrs.frameKey)), aspectRatioLocked: true, allowOverflow: true, reserveFlow: true };
     }
     hoverPhoto(id, hovered, related) {
       const view = [...this.mediaViews].find((item) => item.node.attrs.id === id);
@@ -256,12 +291,10 @@
       if (!metrics || (view.free && view.portal.hidden)) return null;
       const placement = node.type.name === "journal_image" ? this.initialImagePlacement(view, metrics) : node.attrs.placement.rotation ? { ...node.attrs.placement,
         rect: pm().Placement.fitRotated(node.attrs.placement.rect, node.attrs.placement.rotation, metrics.pageWidth, metrics.pageHeight) } : node.attrs.placement;
-      return { ...metrics, ...this.placementMinimum(node, metrics), reference, node, placement,
+      return { ...metrics, ...this.placementMinimum(node, metrics), reference, node, placement, scale: this.renderedScale(),
         owner: this.getMediaContext?.()?.token ?? this.document.journalId, document: this.view.state.doc, generation: this.layoutGeneration };
     }
     projectMedia(preview = null) {
-      Object.assign(this.layer.style, { inset: "auto", left: `${this.viewport.offsetLeft}px`, top: `${this.viewport.offsetTop}px`,
-        width: `${this.viewport.clientWidth}px`, height: `${this.viewport.clientHeight}px` });
       let selectedBox = null;
       const selected = this.getSelectedElement();
       const order = new Map();
@@ -315,7 +348,7 @@
         if (placement && node?.type.name === "journal_image" && !placement.locked && !node.attrs.placement?.locked) {
           const view = [...this.mediaViews].find((item) => item.node.attrs.id === reference.nodeId), metrics = view && this.placementMetrics(view);
           if (!metrics) return false;
-          placement = { ...placement, allowOverflow: true, rect: pm().Placement.fitPhoto(placement.rect, placement.rotation || 0, metrics.pageWidth, metrics.pageHeight) };
+          placement = { ...placement, allowOverflow: true, rect: pm().Placement.fitPhoto(placement.rect, placement.rotation || 0, metrics.pageWidth, metrics.pageHeight, root.MentorJournalData.PhotoFrames.get(node.attrs.frameKey)) };
         } else if (placement?.rotation && !placement.allowOverflow && !placement.locked && !node?.attrs.placement?.locked) {
           const view = [...this.mediaViews].find((item) => item.node.attrs.id === reference.nodeId), metrics = view && this.placementMetrics(view);
           if (!metrics) return false;
@@ -341,9 +374,10 @@
       const view = [...this.mediaViews].find((item) => item.node.attrs.id === reference.nodeId);
       if (!view) return false;
       const metrics = this.placementMetrics(view), bounds = view.face.dom.getBoundingClientRect(), minimum = this.placementMinimum(node, metrics);
-      const width = Math.min(1, Math.max(minimum.minWidth, (bounds.width || metrics.pageWidth) * .75 / metrics.pageWidth));
-      const height = Math.min(1, Math.max(minimum.minHeight, (bounds.height || 160) * .75 / metrics.pageHeight));
-      const y = Math.max(0, Math.min(1 - height, (bounds.top - this.viewport.getBoundingClientRect().top) / metrics.pageHeight));
+      const scale = this.renderedScale();
+      const width = Math.min(1, Math.max(minimum.minWidth, (bounds.width / scale || metrics.pageWidth) * .75 / metrics.pageWidth));
+      const height = Math.min(1, Math.max(minimum.minHeight, (bounds.height / scale || 160) * .75 / metrics.pageHeight));
+      const y = Math.max(0, Math.min(1 - height, (bounds.top - this.viewport.getBoundingClientRect().top) / scale / metrics.pageHeight));
       return this.setPlacement(reference, { mode: "free", rect: { x: (1 - width) / 2, y, width, height }, aspectRatioLocked: node.type.name !== "journal_audio",
         ...(node.type.name === "journal_image" ? { allowOverflow: true, reserveFlow: true } : {}) });
     }
@@ -386,23 +420,72 @@
       if (reference?.type !== "journal_image") return false;
       return this.onReplaceImage?.(reference) || false;
     }
-    async replaceImage(reference, file) {
+    imageTarget(reference) {
+      if (!this.editable || !this.view || !reference || this.document?.journalId !== reference.journalId) return null;
+      let found = null, matches = 0;
+      this.view.state.doc.descendants((node, position) => {
+        if (node.type.name === "journal_image" && node.attrs.id === reference.nodeId && node.attrs.mediaId === reference.mediaId) {
+          found = { node, position }; matches++;
+        }
+      });
+      return matches === 1 ? found : null;
+    }
+    imageReferenceForMedia(mediaId) {
+      let found = null;
+      this.view?.state.doc.descendants((node) => {
+        if (node.type.name === "journal_image" && node.attrs.mediaId === mediaId)
+          found = pm().elements.reference(this.document, node.attrs.id);
+      });
+      return found;
+    }
+    captureImageEdit(reference) {
+      const owner = this.getMediaContext?.(), target = this.imageTarget(reference);
+      let revoked = false;
+      const isCurrent = () => Boolean(!revoked && owner && this.imageTarget(reference) && this.document?.id === owner.documentId &&
+        ["journalId", "documentId", "token"].every((key) => owner[key] === this.getMediaContext?.()?.[key]));
+      if (!target || !isCurrent()) return null;
+      return { owner, attributes: JSON.parse(JSON.stringify(target.node.attrs)), isCurrent, invalidate() { revoked = true; },
+        load: async () => {
+          const record = await this.getMedia(owner.journalId, reference.mediaId);
+          if (!isCurrent()) throw Object.assign(new Error("Expired photo editor"), { code: "JOURNAL_MEDIA_CONTEXT_EXPIRED" });
+          root.MentorJournalData.MediaPolicy.validateRecord(record);
+          if (record.id !== reference.mediaId || record.journalId !== owner.journalId ||
+            record.width !== this.imageTarget(reference).node.attrs.intrinsicWidth || record.height !== this.imageTarget(reference).node.attrs.intrinsicHeight)
+            throw Object.assign(new Error("Invalid photo editor media"), { code: "JOURNAL_MEDIA_INVALID" });
+          return record;
+        } };
+    }
+    async replaceImage(reference, file, options = {}) {
       const owner = this.getMediaContext?.(), documentId = this.document?.id;
-      const generation = ++this.imageReplacementGeneration;
+      const generation = options.draft ? this.imageReplacementGeneration : ++this.imageReplacementGeneration;
       const current = () => Boolean(owner && this.editable && this.view && this.document.id === documentId &&
         generation === this.imageReplacementGeneration &&
         ["journalId", "documentId", "token"].every((key) => owner[key] === this.getMediaContext?.()?.[key]) &&
-        this.getSelectedElement()?.nodeId === reference.nodeId && this.getSelectedElement()?.mediaId === reference.mediaId);
+        this.imageTarget(reference) &&
+        (!options.draft || options.draft.mediaContext.isCurrent()));
       if (!current()) throw Object.assign(new Error("Expired photo replacement"), { code: "JOURNAL_MEDIA_CONTEXT_EXPIRED" });
-      const records = await root.MentorJournalImagePreparer.prepare([file], { ...owner, isCurrent: current });
+      let records;
+      if (options.draft) {
+        records = options.draft.records;
+        if (records.length !== 1 || records[0].blob !== file || records[0].journalId !== owner.journalId)
+          throw Object.assign(new Error("Invalid photo editor draft"), { code: "JOURNAL_MEDIA_INVALID" });
+        root.MentorJournalData.MediaPolicy.validateRecord(records[0]);
+      } else records = await root.MentorJournalImagePreparer.prepare([file], { ...owner, isCurrent: current });
       if (!current()) throw Object.assign(new Error("Expired photo replacement"), { code: "JOURNAL_MEDIA_CONTEXT_EXPIRED" });
       const record = records[0];
+      const selection = this.view.state.selection;
+      const target = this.imageTarget(reference);
+      const state = this.view.state.apply(this.view.state.tr.setSelection(pm().NodeSelection.create(this.view.state.doc, target.position)));
       const command = pm().elements.replaceImage({ journalId: this.document.journalId, reference,
-        image: { mediaId: record.id, intrinsicWidth: record.width, intrinsicHeight: record.height } });
-      if (!command(this.view.state)) return false;
-      this.stageMedia(records, owner);
+        image: { mediaId: record.id, intrinsicWidth: record.width, intrinsicHeight: record.height,
+          ...(Object.hasOwn(options, "frameKey") ? { frameKey: options.frameKey } : {}) } });
+      if (!command(state)) return false;
+      if (record.id !== reference.mediaId) this.stageMedia(records, owner);
       let accepted = true;
-      const changed = command(this.view.state, (transaction) => { accepted = this.dispatch(transaction); });
+      const changed = command(state, (transaction) => {
+        transaction.setSelection(selection.map(transaction.doc, transaction.mapping));
+        accepted = this.dispatch(transaction);
+      });
       return Boolean(changed && accepted);
     }
     closeMediaCaptions() { this.mediaViews.forEach((view) => view.closeCaption?.()); }
@@ -455,15 +538,24 @@
       if (!pm().elements.insert(kind, { media })(state)) throw Object.assign(new Error("Unsupported insertion"), { code: "JOURNAL_IMAGE_INSERT_UNSUPPORTED" });
       this.stageMedia([record], context.owner); return this.insertElement(kind, { media });
     }
-    async importImages(files) {
+    async importImages(files, frameKey = null, draft = null) {
       const context = this.insertionContext, owner = this.getMediaContext?.();
       const current = () => Boolean(owner && this.editable && this.view && context && this.insertionContext === context &&
         context.journalId === this.document.journalId && context.documentId === this.document.id &&
         ["journalId", "documentId", "token"].every((key) => owner[key] === this.getMediaContext?.()?.[key]));
       if (!current()) throw Object.assign(new Error("Expired image selection"), { code: "JOURNAL_MEDIA_CONTEXT_EXPIRED" });
-      const records = await root.MentorJournalImagePreparer.prepare(files, { ...owner, isCurrent: current });
+      let records;
+      if (draft) {
+        if (draft.mediaContext.context !== context || !draft.mediaContext.isCurrent() || draft.records.length !== files.length)
+          throw Object.assign(new Error("Expired photo draft"), { code: "JOURNAL_MEDIA_CONTEXT_EXPIRED" });
+        records = draft.records;
+        records.forEach((record, index) => {
+          root.MentorJournalData.MediaPolicy.validateRecord(record);
+          if (record.journalId !== owner.journalId || record.blob !== files[index]) throw Object.assign(new Error("Invalid photo draft"), { code: "JOURNAL_MEDIA_INVALID" });
+        });
+      } else records = await root.MentorJournalImagePreparer.prepare(files, { ...owner, isCurrent: current });
       if (!current()) throw Object.assign(new Error("Expired image selection"), { code: "JOURNAL_MEDIA_CONTEXT_EXPIRED" });
-      const images = records.map((record) => ({ mediaId: record.id, caption: "", intrinsicWidth: record.width, intrinsicHeight: record.height }));
+      const images = records.map((record) => ({ mediaId: record.id, caption: "", intrinsicWidth: record.width, intrinsicHeight: record.height, ...(frameKey ? { frameKey } : {}) }));
       const selection = context.bookmark.resolve(this.view.state.doc);
       const state = this.view.state.apply(this.view.state.tr.setSelection(selection));
       if (!pm().elements.insert("image", { images })(state)) throw Object.assign(new Error("Image cannot be inserted here"), { code: "JOURNAL_IMAGE_INSERT_UNSUPPORTED" });
@@ -498,24 +590,112 @@
     }
     execute(name, value) {
       if (!this.view || !this.editable) return false;
+      if (!["undo", "redo"].includes(name) && !this.hasActivePageSelection()) return false;
+      if (!this.canApplyPageBlocks(name)) return false;
       try {
         const factory = ["heading", "alignment", "fontFamily", "fontSize", "color", "navigationTitle"].includes(name);
         const command = factory ? pm().commands[name](value) : pm().commands[name];
         if (!command) return false;
         const result = command(this.view.state, (transaction) => this.dispatch(["undo", "redo"].includes(name) ? transaction : pm().closeHistory(transaction)), this.view);
-        this.view.focus(); this.schedule(true); this.notify();
+        this.view.focus(); this.schedule(!(this.view.state.selection instanceof pm().PageSelection)); this.notify();
         return result;
       } catch (error) { this.onError(error); return false; }
     }
     text() { return this.document ? pm().plainText(this.document, { model: this.model }) : ""; }
     focus() {
       if (!this.view) return;
-      if (this.geometry) this.selectVisibleStartIfNeeded();
+      if (this.geometry && !this.selectVisibleStartIfNeeded()) return;
       this.view.focus(); this.schedule(true);
     }
-    columnFor(position) {
-      const rectangle = this.view.coordsAtPos(Math.max(0, Math.min(this.view.state.doc.content.size, position)));
-      return layout().columnAt(rectangle.left, this.viewport.getBoundingClientRect().left, this.page.shift, this.geometry.stride);
+    columnFor(position, side = 1) {
+      const rectangle = this.view.coordsAtPos(Math.max(0, Math.min(this.view.state.doc.content.size, position)), side);
+      return this.columnAtScreenX(rectangle.left);
+    }
+    handlePageSelectAll(event) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || (event.key.toLowerCase() !== "a" && event.code !== "KeyA") || root.MentorJournalAVViews.isControlEvent(event)) return false;
+      const field = event.target.closest?.("input, textarea, select, [contenteditable]");
+      if (field && field !== this.view.dom) return false;
+      event.preventDefault(); event.stopPropagation();
+      if (!this.composing && !this.view.composing && !event.isComposing) this.selectCurrentPage();
+      return true;
+    }
+    hasActivePageSelection() {
+      if (!this.geometry || !Number.isInteger(this.activeColumn)) return true;
+      const selection = this.view.state.selection;
+      if (selection instanceof pm().PageSelection) return selection.column === this.activeColumn;
+      try { return this.columnFor(selection instanceof pm().NodeSelection ? selection.from : selection.head) === this.activeColumn; }
+      catch (_) { return false; }
+    }
+    canApplyPageBlocks(name, selection = this.view.state.selection) {
+      if (!(selection instanceof pm().PageSelection) || !["paragraph", "heading", "alignment", "quote", "bulletList", "orderedList", "navigationTitle"].includes(name)) return true;
+      const structural = ["quote", "bulletList", "orderedList"].includes(name);
+      let allowed = !selection.empty;
+      const outside = (node, position) => node.isTextblock
+        ? position + 1 < selection.from || position + 1 + node.content.size > selection.to
+        : node.isAtom && node.isBlock && (position < selection.from || position + node.nodeSize > selection.to);
+      this.view.state.doc.nodesBetween(selection.from, selection.to, (node, position) => {
+        if (node.isTextblock && outside(node, position)) allowed = false;
+        if (structural && ["blockquote", "bullet_list", "ordered_list", "list_item"].includes(node.type.name)) {
+          node.descendants((child, offset) => { if (outside(child, position + 1 + offset)) allowed = false; });
+        }
+      });
+      return allowed;
+    }
+    pageRange(column) {
+      if (!this.geometry || !Number.isInteger(column) || column < 0 || column >= this.geometry.columns || !(this.viewport.clientWidth > 0) || !(this.viewport.clientHeight > 0)) return null;
+      const pieces = [], doc = this.view.state.doc;
+      doc.descendants((node, position) => {
+        if (node.isTextblock) {
+          const start = position + 1, end = start + node.content.size;
+          if (this.columnFor(start, 1) > column || this.columnFor(end, -1) < column) return false;
+          let low = start, high = end;
+          while (low < high) { const middle = Math.floor((low + high) / 2); if (this.columnFor(middle, 1) < column) low = middle + 1; else high = middle; }
+          const from = low;
+          low = from; high = end;
+          while (low < high) { const middle = Math.ceil((low + high) / 2); if (this.columnFor(middle, -1) > column) high = middle - 1; else low = middle; }
+          if (this.columnFor(from, 1) === column && this.columnFor(low, -1) === column) pieces.push({ from, to: low, text: true });
+          return false;
+        }
+        if (node.isAtom && node.isBlock && node.type.name !== "page_break") {
+          const rectangle = this.view.nodeDOM(position)?.getBoundingClientRect();
+          if (!rectangle || !Number.isFinite(rectangle.left) || !(rectangle.width > 0 || rectangle.height > 0)) throw new Error("Unmeasured page element");
+          const owner = this.columnAtScreenX(rectangle.left);
+          if (owner === column) pieces.push({ from: position, to: position + node.nodeSize, text: false });
+          return false;
+        }
+      });
+      if (!pieces.length) return null;
+      const from = pieces[0].from, to = pieces.at(-1).to;
+      let crossesBreak = false;
+      doc.nodesBetween(from, to, (node) => { if (node.type.name === "page_break") crossesBreak = true; });
+      return crossesBreak ? null : { from, to, textStart: pieces.find((piece) => piece.text)?.from };
+    }
+    selectCurrentPage() {
+      if (!this.view) return false;
+      this.pendingFollow = false;
+      // Refresh stale layout without ever falling through to the document-wide
+      // base keymap when a page is blank or cannot be measured safely.
+      try {
+        this.measure(false);
+        const column = this.activeColumn ?? this.columnFor(this.view.state.selection.head);
+        const range = this.pageRange(column);
+        if (range) {
+          const doc = this.view.state.doc;
+          const selection = range.from === range.to ? pm().TextSelection.create(doc, range.from) : new (pm().PageSelection)(doc, range.from, range.to, column);
+          this.pendingFollow = false;
+          this.view.dispatch(this.view.state.tr.setSelection(selection).setMeta("journalActiveColumn", column));
+          return true;
+        }
+      } catch (_) { /* Unknown geometry must never become a whole-book selection. */ }
+      const selection = this.view.state.selection;
+      if (!selection.empty) {
+        const $anchor = this.view.state.doc.resolve(selection.anchor);
+        const column = Number.isInteger(this.activeColumn) ? this.activeColumn : this.page.startPage - 1;
+        const collapsed = $anchor.parent.inlineContent ? pm().TextSelection.create(this.view.state.doc, selection.anchor)
+          : new (pm().PageSelection)(this.view.state.doc, selection.anchor, selection.anchor, column);
+        this.view.dispatch(this.view.state.tr.setSelection(collapsed).setMeta("journalActiveColumn", column));
+      }
+      return true;
     }
     firstPosition(column) {
       let target = null, last = 1;
@@ -540,7 +720,7 @@
         this.view.state.doc.descendants((node, pos) => {
           if (!["page_break", "separator", "journal_image", "journal_symbol", "journal_audio", "journal_video", "journal_attachment"].includes(node.type.name)) return;
           const dom = this.view.nodeDOM(pos), rect = dom?.getBoundingClientRect();
-          if (rect && layout().columnAt(rect.left, this.viewport.getBoundingClientRect().left, this.page.shift, this.geometry.stride) === column) anchor = { nodeId: node.attrs.id, offset: 0, affinity: "before" };
+        if (rect && this.columnAtScreenX(rect.left) === column) anchor = { nodeId: node.attrs.id, offset: 0, affinity: "before" };
         });
       }
       return anchor;
@@ -561,6 +741,7 @@
     }
     setNavigationTitle(value) {
       if (!this.editable || !this.view) return false;
+      if (!this.canApplyPageBlocks("navigationTitle")) return false;
       const position = this.firstPosition(this.page.startPage - 1);
       const firstColumn = this.columnFor(position), startColumn = this.page.startPage - 1;
       if (firstColumn < startColumn || firstColumn >= startColumn + this.page.visibleColumns) return false;
@@ -569,23 +750,31 @@
       this.dispatch(pm().closeHistory(this.view.state.tr.setNodeMarkup($position.before(), undefined, { ...node.attrs, navigationTitle: value.trim() || null })));
       this.schedule(false); return true;
     }
-    selectVisibleStartIfNeeded() {
+    selectVisibleStartIfNeeded(targetColumn = null) {
       const start = this.page.startPage - 1;
       try {
         const column = this.columnFor(this.view.state.selection.head);
-        if (column >= start && column < start + this.page.visibleColumns) return;
-        const first = this.firstPosition(start);
-        if (this.columnFor(first) >= start + this.page.visibleColumns) return;
+        const target = targetColumn ?? (Number.isInteger(this.activeColumn) && this.activeColumn >= start && this.activeColumn < start + this.page.visibleColumns ? this.activeColumn : column >= start && column < start + this.page.visibleColumns ? column : start);
+        this.activeColumn = target;
+        if (this.view.state.selection.empty && column === target) return true;
+        const first = this.firstPosition(target);
+        if (this.columnFor(first) !== target) return false;
         const $first = this.view.state.doc.resolve(first);
         const selection = pm().TextSelection.between($first, $first, 1);
-        this.view.dispatch(this.view.state.tr.setSelection(selection));
-      } catch (_) { /* Zero geometry in DOM simulators is not a measured page. */ }
+        this.view.dispatch(this.view.state.tr.setSelection(selection).setMeta("journalActiveColumn", target));
+        return true;
+      } catch (_) { return false; /* Zero geometry is not a measured page. */ }
     }
     show(index, select = this.editable, preserveAnchor = false) {
       if (!this.geometry) return;
       if (index !== this.page.index) this.cancelPlacement();
       if (index !== this.page.index) this.pausePlayback();
       this.page = layout().windowAt(index, this.geometry);
+      if (!Number.isInteger(this.activeColumn) || this.activeColumn < this.page.startPage - 1 || this.activeColumn >= this.page.endPage) {
+        const previousColumn = this.activeColumn;
+        this.activeColumn = this.page.startPage - 1;
+        if (this.editable && Number.isInteger(previousColumn) && this.activeColumn !== previousColumn) this.leaveActivePage();
+      }
       this.view.dom.style.transform = `translateX(${-this.page.shift}px)`;
       try {
         this.anchor = this.firstPosition(this.page.startPage - 1);
@@ -597,7 +786,7 @@
         const visibleText = firstColumn >= startColumn && firstColumn < startColumn + this.page.visibleColumns;
         Object.assign(this.page, { journalId: this.document.journalId, spreads: pairs, spreadIndex, titleNodeId: visibleText ? $first.parent.attrs.id : null, navigationTitle: visibleText ? $first.parent.attrs.navigationTitle || "" : "" });
       } catch (_) { /* Layout is not available in unmeasured DOM environments. */ }
-      if (select) this.selectVisibleStartIfNeeded();
+      if (select && this.selectVisibleStartIfNeeded()) this.view.focus();
       this.onLayout({ ...this.page });
       this.projectMedia(); this.notify();
     }
@@ -606,7 +795,11 @@
     selectPage(side) {
       this.pendingFollow = false;
       const column = Math.floor((this.page.startPage - 1) / 2) * 2 + (side === "right" ? 1 : 0);
+      if (!this.geometry || column >= this.geometry.columns) return;
+      if (this.editable && Number.isInteger(this.activeColumn) && this.activeColumn !== column) this.leaveActivePage();
+      this.activeColumn = column;
       this.show(Math.floor(column / this.page.visibleColumns));
+      if (this.editable && this.selectVisibleStartIfNeeded(column)) this.view.focus();
     }
     settleComposition() {
       if (!this.view) return;
@@ -631,10 +824,14 @@
     measure(follow = false) {
       if (!this.view) return;
       this.cancelPlacement();
-      const width = this.viewport.clientWidth, height = this.viewport.clientHeight;
+      if (!(this.viewport.clientWidth > 0) || !(this.viewport.clientHeight > 0)) return;
+      const style = root.getComputedStyle(this.viewport);
+      // Computed pixels retain fractional column sizes without including zoom.
+      const width = style.width.endsWith("px") ? parseFloat(style.width) : this.viewport.clientWidth;
+      const height = style.height.endsWith("px") ? parseFloat(style.height) : this.viewport.clientHeight;
       if (!(width > 0) || !(height > 0)) return;
-      const columns = root.matchMedia("(max-width: 680px)").matches ? 1 : 2;
-      const gap = columns === 1 ? 16 : this.stage.clientWidth * .07;
+      const columns = this.isSinglePage?.() ? 1 : 2;
+      const gap = parseFloat(this.stage.style.getPropertyValue("--journal-content-gap")) || (columns === 1 ? 16 : this.stage.clientWidth * .07);
       this.view.dom.style.setProperty("--journal-image-block-height", `${Math.max(48, Math.min(220, height * .72))}px`);
       this.view.dom.style.columnCount = String(columns);
       this.view.dom.style.columnGap = `${gap}px`;
@@ -647,7 +844,7 @@
         const anchored = this.readingAnchor && !follow ? this.view.state.doc.nodeAt(Math.max(0, position)) : null;
         if (["page_break", "separator", "journal_image", "journal_symbol", "journal_audio", "journal_video", "journal_attachment"].includes(anchored?.type.name) && this.readingAnchor.affinity === "before") {
           const rect = this.view.nodeDOM(position)?.getBoundingClientRect();
-          column = rect ? layout().columnAt(rect.left, this.viewport.getBoundingClientRect().left, this.page.shift, geometry.stride) : this.columnFor(position);
+          column = rect ? this.columnAtScreenX(rect.left, geometry.stride) : this.columnFor(position);
         } else column = this.columnFor(position);
       } catch (_) {}
       this.show(Math.floor(column / columns), false, !follow);

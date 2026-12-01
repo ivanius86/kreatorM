@@ -5,6 +5,7 @@ const { uiFixture } = require("./rich-ui-helpers");
 const action = (ui, name) => ui.q(`[data-journal-shell-action="${name}"]`);
 function escape(ui, target) { const event = new ui.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }); target.dispatchEvent(event); return event; }
 function dimensions(ui, wide) {
+  Object.defineProperty(ui.window, "innerWidth", { configurable: true, value: 1920 });
   Object.defineProperty(ui.q('[data-panel="journal-book-workspace"]'), "clientWidth", { configurable: true, value: wide ? 1400 : 900 });
   Object.defineProperty(ui.q(".journal-book-stage"), "clientWidth", { configurable: true, value: 700 });
   ui.window.__journalResizeCallbacks.forEach((callback) => callback());
@@ -19,7 +20,8 @@ for (const wide of [false, true]) test(`Escape closes ${wide ? "wide" : "compact
     toggle.click(); const row = panel.querySelector('[aria-current="page"]'); row.focus();
     const event = escape(ui, row);
     assert.equal(event.defaultPrevented, true); assert.equal(panel.hidden, true);
-    assert.equal(toggle.getAttribute("aria-expanded"), "false"); assert.equal(ui.window.document.activeElement, toggle);
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(ui.window.document.activeElement, ui.q('[data-panel="journal-book-stage"]'));
     assert.equal(ui.api.getSnapshot().mode, mode); assert.equal(ui.api.getSnapshot().state, "open");
   }
 });

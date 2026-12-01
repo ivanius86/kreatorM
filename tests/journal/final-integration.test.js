@@ -43,7 +43,9 @@ test("complete multimedia book keeps formatting, placement/history, quiet autosa
   assert.equal(editor.getAttribute("aria-readonly"), "true"); ui.action("edit");
   const text = "Život Čć 😀 — mir"; ui.input(text); ui.select(0, 5); ui.richEditor.execute("bold"); ui.richEditor.execute("heading", 2);
   ui.richEditor.execute("undo"); ui.richEditor.execute("redo");
-  choose(ui, "image"); file(ui, "#journalImageFiles", image.blob()); await ui.until(() => nodes(ui, "journal_image").length === 1);
+  choose(ui, "image"); file(ui, "#journalImageFiles", image.blob());
+  await ui.until(() => !action(ui, "photo-insert").disabled); action(ui, "photo-insert").click();
+  await ui.until(() => nodes(ui, "journal_image").length === 1);
   choose(ui, "symbols"); ui.q('[data-journal-shell-action="insert-symbol"][data-symbol-key="leaf"]').click();
   choose(ui, "audio"); file(ui, "#journalAVFile", av.wav()); await ui.until(() => nodes(ui, "journal_audio").length === 1);
   choose(ui, "video"); file(ui, "#journalAVFile", av.video()); await ui.until(() => nodes(ui, "journal_video").length === 1);
@@ -119,6 +121,8 @@ test("final local manifest contains all Journal runtime/assets and matching SR/E
     ...["closed.png", "open-leather-gold.png"].map((name) => `assets/journal/book-prototype/knjigice/${name}`),
     "assets/journal/frames/vintage-torn-tape.png",
     "assets/journal/accessories/golden-lotus-fountain-pen.png",
+    "assets/journal/accessories/golden-quill-edit.png",
+    "assets/journal/accessories/golden-toolbar-support.png",
     "assets/journal/accessories/extended-leather-cover-panel.png",
     "assets/journal/accessories/golden-vintage-icon-collection.png"
   ]) {

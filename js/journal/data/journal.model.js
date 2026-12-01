@@ -78,7 +78,7 @@
         if (type === "heading") allowed.push("level");
         if (type === "ordered_list") allowed.push("order");
         if (type === "hard_break") allowed.push("lineEnding");
-        if (type === "journal_image") allowed.push("mediaId", "caption", "intrinsicWidth", "intrinsicHeight");
+        if (type === "journal_image") allowed.push("mediaId", "caption", "intrinsicWidth", "intrinsicHeight", "frameKey");
         if (type === "journal_symbol") allowed.push("symbolKey");
         if (type === "journal_audio" || type === "journal_video") allowed.push("mediaId", "caption", "duration", "durationEstimated");
         if (type === "journal_video") allowed.push("intrinsicWidth", "intrinsicHeight");

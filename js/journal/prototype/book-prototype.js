@@ -7,12 +7,10 @@
   const contentOpacity = (progress) => bookOpacity((progress - CONTENT_START) / (1 - CONTENT_START));
   const LAST_FRAME_INDEX = FRAME_URLS.length - 1;
   const COVER_ICONS = [
-    ["heading", "shellHeading", "39 26 365 344"],
     ["image", "shellImage", "448 27 384 326"],
     ["audio", "shellAudio", "902 27 316 331"],
     ["video", "shellVideo", "1317 7 335 361"],
     ["symbols", "shellSymbols", "1734 25 401 340"],
-    ["quote", "shellQuote", "54 417 355 294"],
     ["drawing", "shellDrawing", "473 381 358 332"],
     ["attachment", "shellAttachment", "898 384 344 330"],
     ["separator", "elementSeparator", "1336 449 785 188"]
@@ -24,8 +22,9 @@
   const updateText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
   let mounted = false, host, stage, canvas, context, surface, cover, status, saveStatus;
   let toggle, stop, download, retry, retrySave, editButton, doneButton, staticImage, clasp, recoveryActions;
-  let penAddon, penButton, penCover, penExpanded = false, penIntent = 0;
+  let penAddon, penButton, penCover, toolbarPen, penExpanded = false, penIntent = 0;
   let animation, view, shell, richEditor, session, mediaQuery, recoveryView;
+  let compactActions, compactEdit, compactClose;
   let frames = [], loading = true, loadPromise = null, abortLoad = null, exportedMessage = false, editorError = null;
   let persistence = { status: "loading", ready: false, dirty: false, conflict: false };
   const hasText = () => Boolean(richEditor?.text());
@@ -33,33 +32,47 @@
   function renderPen(snapshot = animation?.getSnapshot()) {
     if (!penAddon || !snapshot) return;
     const open = snapshot.state === "open";
+    const direct = Boolean(shell?.direct);
+    const editState = view?.getSnapshot();
     if (!open && !penAddon.hidden) penIntent++;
     if (!open) penExpanded = false;
     if (!open) delete penAddon.dataset.motion;
     else if (penAddon.dataset.expanded !== String(penExpanded)) penAddon.dataset.motion = penExpanded ? "opening" : "closing";
-    penAddon.hidden = !open;
+    penAddon.hidden = !open || direct;
     penAddon.dataset.expanded = String(penExpanded);
     penButton.disabled = loading || !persistence.ready || Boolean(persistence.recovering);
     penButton.setAttribute("aria-expanded", String(penExpanded));
-    const canUseTools = open && penExpanded && Boolean(view?.getSnapshot().canWrite);
+    const canUseTools = open && penExpanded && Boolean(editState?.canWrite);
     penCover.inert = !canUseTools;
     penCover.setAttribute("aria-hidden", String(!penExpanded));
     penCover.querySelectorAll('button[data-journal-action="cover-tool"]').forEach((button) => { button.disabled = !canUseTools; });
     const label = t(penExpanded ? "closePenCover" : "openPenCover");
     penButton.setAttribute("aria-label", label); penButton.title = label;
+    const toolsExpanded = penExpanded || Boolean(shell?.getSnapshot().active);
+    toolbarPen.hidden = !open || direct;
+    toolbarPen.disabled = penButton.disabled;
+    toolbarPen.dataset.expanded = String(toolsExpanded);
+    toolbarPen.setAttribute("aria-expanded", String(toolsExpanded));
+    const toolbarLabel = t(toolsExpanded ? "toolbarEditClose" : "toolbarEditOpen");
+    toolbarPen.setAttribute("aria-label", toolbarLabel); toolbarPen.title = toolbarLabel;
+    compactActions.hidden = !open || !direct;
+    compactClose.disabled = penButton.disabled;
+    compactEdit.disabled = penButton.disabled || Boolean(editState?.pendingExit);
+    compactEdit.setAttribute("aria-pressed", String(editState?.mode === "editor"));
+    updateText(compactEdit, t(editState?.pendingExit ? "saving" : editState?.canWrite ? "doneAction" : "editAction"));
   }
-  function closePenCover(restoreFocus = false) {
+  function closePenCover(restoreFocus = false, focusTarget = penButton) {
     penIntent++;
     penExpanded = false; renderPen();
     if (!restoreFocus) delete penAddon.dataset.motion;
-    if (restoreFocus && !penAddon.hidden && document.body.dataset.activeView === "journal") penButton.focus({ preventScroll: true });
+    if (restoreFocus && !focusTarget.closest("[hidden]") && document.body.dataset.activeView === "journal") focusTarget.focus({ preventScroll: true });
   }
   function openPenCover() {
     if (!view.edit()) return;
     penIntent++; penExpanded = true; renderPen();
   }
-  async function finishPenEditing() {
-    closePenCover(true);
+  async function finishPenEditing(focusTarget = penButton) {
+    closePenCover(true, focusTarget);
     const intent = penIntent;
     const exited = await view.exitEditor();
     // Keep the draft and its controls available if saving failed. A newer open,
@@ -73,6 +86,7 @@
   function renderPager(page = richEditor?.page) {
     if (!page) return;
     const open = animation?.getSnapshot().state === "open";
+    stage.dataset.mobilePage = page.startPage % 2 ? "left" : "right";
     host.querySelectorAll('[data-journal-action="previous"], [data-journal-action="next"]').forEach((button) => {
       button.hidden = !open;
       button.disabled = button.dataset.journalAction === "previous" ? page.index === 0 : page.index >= page.count - 1;
@@ -107,7 +121,7 @@
     shell?.update(snapshot);
     if (snapshot.mode === "reading" && penExpanded) closePenCover();
     else renderPen();
-    if (returnFocus) penButton.focus({ preventScroll: true });
+    if (returnFocus) (shell.direct ? compactEdit : penButton).focus({ preventScroll: true });
   }
   function renderPersistence() {
     const key = editorError ? "richEditError" : persistence.status === "error"
@@ -115,6 +129,7 @@
       : ({ loading: "loadJournal", dirty: "unsaved", saving: "saving", saved: "saved" })[persistence.status];
     updateText(saveStatus, t(key || "loadJournal"));
     saveStatus.dataset.saveState = editorError ? "error" : persistence.status;
+    saveStatus.hidden = !editorError && persistence.status !== "error";
     retrySave.hidden = persistence.status !== "error";
     shell?.setReadingError(persistence.readingError);
     recoveryView?.update(persistence);
@@ -146,7 +161,7 @@
     (animation.getSnapshot().state === "open" ? penButton : cover).focus({ preventScroll: true });
   }
   function selectPage(side) {
-    stage.dataset.mobilePage = side; richEditor?.selectPage(side); shell?.setPage(side);
+    richEditor?.selectPage(side); shell?.setPage(side);
   }
   function imageBounds(image, index) {
     const boxes = [
@@ -231,15 +246,19 @@
       stage.style.setProperty("--journal-book-size-delay", `${delay}ms`);
     }
     stage.dataset.bookState = snapshot.state;
+    if (previous !== snapshot.state) shell?.refreshLayout();
     host.dataset.ready = String(!loading && persistence.ready);
     host.dataset.animationMode = snapshot.framesAvailable ? "frames" : "static";
     host.setAttribute("aria-busy", String(loading || persistence.status === "loading"));
     surface.hidden = snapshot.state === "closed";
+    // Measure the now-visible columns before their content starts fading in.
+    // CSS stage scaling is included by the editor's renderedScale conversion.
+    if (["opening", "open"].includes(snapshot.state) && previous !== snapshot.state) richEditor?.measure(false);
     surface.inert = snapshot.state !== "open";
     surface.setAttribute("aria-hidden", String(snapshot.state !== "open"));
     surface.style.opacity = String(contentOpacity(snapshot.progress));
     cover.hidden = snapshot.state !== "closed";
-    clasp.hidden = snapshot.state !== "open" || !frames[LAST_FRAME_INDEX];
+    clasp.hidden = snapshot.state !== "open" || !frames[LAST_FRAME_INDEX] || shell?.direct;
     clasp.disabled = loading || !persistence.ready;
     cover.disabled = toggle.disabled = loading || !persistence.ready;
     updateText(toggle, t(snapshot.target === 1 ? "closeAction" : "openAction"));
@@ -250,7 +269,7 @@
     renderMode(); renderPager(); renderStatus(snapshot); renderPen(snapshot);
     if (["opening", "open"].includes(snapshot.state) && previous !== snapshot.state) richEditor?.schedule(false);
     if (previous !== snapshot.state && document.body.dataset.activeView === "journal" && document.activeElement === stage) {
-      if (snapshot.state === "open") penButton.focus({ preventScroll: true });
+      if (snapshot.state === "open") (shell.direct ? compactEdit : penButton).focus({ preventScroll: true });
       else if (snapshot.state === "closed") cover.focus({ preventScroll: true });
     }
   }
@@ -301,15 +320,19 @@
     if (!host) return;
     host.innerHTML = [
       '<div class="journal-book-workspace" data-panel="journal-book-workspace">',
+      '<div class="journal-book-controls journal-direct-actions" data-panel="journal-direct-actions" hidden>',
+      '<button type="button" data-journal-action="compact-edit" aria-controls="journalBookPages"></button>',
+      '<button type="button" data-journal-action="compact-close" data-journal-copy="closeAction"></button></div>',
       '<div class="journal-book-stage" data-panel="journal-book-stage" data-book-state="closed" tabindex="-1">',
+      '<div class="journal-book-artwork-frame"><div class="journal-book-artwork">',
       '<canvas class="journal-book-canvas" width="1280" height="850" role="img"></canvas>',
-      '<img class="journal-book-static" alt="" hidden />',
+      '<img class="journal-book-static" alt="" hidden /></div></div>',
       '<button class="journal-book-cover" type="button" data-journal-action="open" aria-controls="journalBookPages" disabled></button>',
       '<button class="journal-book-clasp" type="button" data-panel="journal-book-clasp" data-journal-action="close" data-journal-label="closeAction" aria-controls="journalBookPages" aria-describedby="journalClaspTip" hidden disabled>',
       '<span id="journalClaspTip" class="journal-cover-tooltip" role="tooltip" data-journal-copy="closeAction"></span></button>',
       '<div class="journal-book-pen-addon" data-panel="journal-pen-addon" data-expanded="false" hidden>',
       '<div id="journalPenCover" class="journal-book-pen-cover" data-panel="journal-pen-cover" aria-hidden="true">',
-      '<svg viewBox="116 50 655 1659" aria-hidden="true" focusable="false"><image href="assets/journal/accessories/extended-leather-cover-panel.png" width="887" height="1774"/></svg>',
+      '<svg viewBox="116 50 655 1659" preserveAspectRatio="none" aria-hidden="true" focusable="false"><image href="assets/journal/accessories/extended-leather-cover-panel.png" width="887" height="1774"/></svg>',
       coverIconsMarkup(), '</div>',
       '<button class="journal-book-pen" type="button" data-journal-action="pen-cover" aria-controls="journalPenCover" aria-expanded="false" disabled>',
       '<svg viewBox="348 70 190 1414" aria-hidden="true" focusable="false"><image href="assets/journal/accessories/golden-lotus-fountain-pen.png" width="887" height="1774"/></svg>',
@@ -345,6 +368,10 @@
     recoveryActions = host.querySelector('[data-panel="journal-recovery-actions"]');
     penAddon = host.querySelector('[data-panel="journal-pen-addon"]'); penButton = host.querySelector('[data-journal-action="pen-cover"]');
     penCover = host.querySelector('[data-panel="journal-pen-cover"]');
+    toolbarPen = host.querySelector('[data-journal-action="toolbar-pen"]');
+    compactActions = host.querySelector('[data-panel="journal-direct-actions"]');
+    compactEdit = host.querySelector('[data-journal-action="compact-edit"]');
+    compactClose = host.querySelector('[data-journal-action="compact-close"]');
     penCover.querySelectorAll('button[data-journal-action="cover-tool"]').forEach((button) => {
       const resetFeedback = () => { delete button.dataset.feedbackDismissed; };
       button.addEventListener("pointerenter", resetFeedback);
@@ -360,6 +387,8 @@
       backup: () => root.MentorIndexedDbAdmin.exportBackup({ allowJournalDrafts: true }) });
     shell = new root.MentorJournalEditorShell({
       host, stage, workspace: host.querySelector('[data-panel="journal-book-workspace"]'), translate: t, selectPage,
+      onTypographyChange: () => { richEditor?.cancelPlacement(); richEditor?.schedule(Boolean(view?.getSnapshot().canWrite)); },
+      onPresentationChange: () => animation?.setReducedMotion(mediaQuery.matches || shell.direct),
       turnPage: (delta) => richEditor?.turn(delta), executeCommand: (name, value) => richEditor?.execute(name, value),
       captureInsertionContext: () => richEditor?.captureInsertionContext(), clearInsertionContext: () => richEditor?.clearInsertionContext(),
       insertElement: (type, options) => richEditor?.insertElement(type, options), elementAction: (action, reference) => richEditor?.elementAction(action, reference), clearElementSelection: (focus) => richEditor?.clearElementSelection(focus),
@@ -367,12 +396,17 @@
       setPosition: (reference, values) => richEditor?.setPosition(reference, values), selectElement: (id) => richEditor?.selectElement(id),
       importAttachment: (file) => richEditor?.importAttachment(file),
       captureMediaContext: () => richEditor?.avContext(),
-      importImages: (files) => richEditor?.importImages(files), updateImageCaption: (reference, caption) => richEditor?.updateImageCaption(reference, caption),
-      replaceImage: (reference, file) => richEditor?.replaceImage(reference, file),
+      importImages: (files, frameKey, draft) => richEditor?.importImages(files, frameKey, draft), updateImageCaption: (reference, caption) => richEditor?.updateImageCaption(reference, caption),
+      captureImageEdit: (reference) => richEditor?.captureImageEdit(reference),
+      getImageReference: (mediaId) => richEditor?.imageReferenceForMedia(mediaId),
+      replaceImage: (reference, file, options) => richEditor?.replaceImage(reference, file, options),
       importAV: (file, kind) => richEditor?.importAV(file, kind), startRecording: () => richEditor?.startRecording(), stopRecording: () => richEditor?.stopRecording(), cancelRecording: () => richEditor?.cancelRecording(), insertRecording: () => richEditor?.insertRecording(),
       goSpread: (index) => richEditor?.goSpread(index), setNavigationTitle: (value) => richEditor?.setNavigationTitle(value), retryPosition: () => session?.flushReadingAnchor()
     });
     richEditor = new root.MentorJournalRichEditor({
+      getScale: () => (shell.scale || 1) * (shell.pageScale || 1),
+      isSinglePage: () => shell.direct,
+      isPhotoFormOpen: () => shell.isPhotoFormOpen(),
       stage, viewport: host.querySelector(".journal-rich-viewport"), mount: host.querySelector(".journal-rich-mount"),
       translate: t, model: root.MentorJournalData.Model,
       getMedia: (owner, id) => session.getMedia(owner, id), getMediaContext: () => session?.getMediaContext(), stageMedia: (records, owner) => session.stageMedia(records, owner),
@@ -380,7 +414,8 @@
       onState(state) { shell.setEditorState(state); },
       onRecordingState(state) { shell.setRecordingState(state); },
       onLayout(page) { shell.setLayout(page); renderPager(page); },
-      onDirectImageTransform() { shell.closeContext(false, { preserveSelection: true }); },
+      onDirectImageTransform() { if (!shell.isPhotoFormOpen()) shell.closeContext(false, { preserveSelection: true }); },
+      onActivePageChange() { if (!shell.isPhotoFormOpen()) shell.closeContext(false, { preserveSelection: true }); },
       onReplaceImage(reference) { return shell.openImagePicker(reference); },
       onAnchor(anchor) { if (anchor) session?.queueReadingAnchor(anchor); },
       onError(error) { editorError = error?.code || error?.name || null; renderPersistence(); }
@@ -388,11 +423,11 @@
     mediaQuery = root.matchMedia("(prefers-reduced-motion: reduce)");
     view = new root.MentorJournalViewState({ flush: () => session?.flush() || Promise.resolve(), isReady: () => persistence.ready, onChange: renderMode });
     animation = new root.JournalBookAnimation({ frameCount: FRAME_URLS.length, duration: BOOK_DURATION, continuous: true,
-      framesAvailable: false, reducedMotion: mediaQuery.matches, onFrame: draw, onStateChange: update });
-    mediaQuery.addEventListener("change", (event) => animation.setReducedMotion(event.matches));
+      framesAvailable: false, reducedMotion: mediaQuery.matches || shell.direct, onFrame: draw, onStateChange: update });
+    mediaQuery.addEventListener("change", (event) => animation.setReducedMotion(event.matches || shell.direct));
     host.addEventListener("pointerdown", (event) => {
       if (root.MentorUIEvents.isTextEditingEvent(event)) return;
-      const control = event.target.closest('button[data-journal-action="cover-tool"]');
+      const control = event.target.closest('button[data-journal-action="cover-tool"], button[data-journal-action="toolbar-pen"]');
       if (control && host.contains(control) && !control.disabled) event.preventDefault();
     });
     host.addEventListener("click", (event) => {
@@ -404,11 +439,15 @@
         exportedMessage = false;
         if (action === "open") { stage.focus({ preventScroll: true }); animation.open(); }
         else if (animation.getSnapshot().target === 1) closeBook(); else animation.open();
-      } else if (action === "close") {
+      } else if (action === "close" || action === "compact-close") {
         if (animation.getSnapshot().state === "open") closeBook();
-      } else if (action === "pen-cover") {
+      } else if (action === "compact-edit") {
+        if (view.getSnapshot().canWrite) finishPenEditing(control);
+        else if (view.edit()) richEditor.focus();
+      } else if (action === "pen-cover" || action === "toolbar-pen") {
         if (animation.getSnapshot().state !== "open" || penAddon.hidden) return;
-        if (penExpanded) finishPenEditing(); else openPenCover();
+        const expanded = penExpanded || (action === "toolbar-pen" && shell.getSnapshot().active);
+        if (expanded) finishPenEditing(control); else openPenCover();
       } else if (action === "cover-tool") {
         if (penExpanded && animation.getSnapshot().state === "open" && view.getSnapshot().canWrite) shell.openTool(control.dataset.journalTool, control);
       } else if (action === "edit") { if (view.edit()) richEditor.focus(); }
@@ -422,7 +461,7 @@
     host.addEventListener("keydown", (event) => {
       if (root.MentorJournalAVViews.isControlEvent(event)) return;
       if (root.MentorUIEvents.isTextEditingEvent(event) || event.target.closest("input, select, [contenteditable]") || event.key !== "Escape") return;
-      if (penExpanded) { event.preventDefault(); event.stopPropagation(); finishPenEditing(); }
+      if (penExpanded) { event.preventDefault(); event.stopPropagation(); finishPenEditing(shell.direct ? compactEdit : toolbarPen.contains(event.target) ? toolbarPen : penButton); }
       else if (animation.getSnapshot().animating) stopOpening();
       else if (view.getSnapshot().mode === "editor") view.exitEditor();
       else if (animation.getSnapshot().state === "open") closeBook();
@@ -437,7 +476,18 @@
     mounted = true; renderLanguage(); loadAssets(); startSession();
   }
   root.MentorJournalBookPrototype = Object.freeze({
-    activate() { if (!mounted) mount(); else { shell.activate(view.getSnapshot()); renderLanguage(); richEditor.schedule(false); } },
+    activate() {
+      if (!mounted) { mount(); return; }
+      const restoring = shell.suspended;
+      if (restoring) host.dataset.journalRestoring = "true";
+      try {
+        shell.activate(view.getSnapshot()); renderLanguage(); richEditor.schedule(false);
+        // Commit the restored tool state before enabling user-triggered motion.
+        if (restoring) root.getComputedStyle(toolbarPen).transform;
+      } finally {
+        if (restoring) delete host.dataset.journalRestoring;
+      }
+    },
     async deactivate() {
       if (!mounted) return true;
       closePenCover();
@@ -446,7 +496,16 @@
       richEditor.clearInsertionContext(); richEditor.pausePlayback();
       const snapshot = animation.getSnapshot();
       if (snapshot.animating) animation.cancel({ snapTo: snapshot.target === 1 ? "open" : "closed" });
-      try { await session?.flush(); await session?.flushReadingAnchor(); return true; }
+      try {
+        if (view.getSnapshot().mode === "editor") {
+          if (!await view.exitEditor()) {
+            if (document.body.dataset.activeView === "journal") shell.activate(view.getSnapshot());
+            return false;
+          }
+        } else await session?.flush();
+        await session?.flushReadingAnchor();
+        return true;
+      }
       catch (_) { if (document.body.dataset.activeView === "journal") shell.activate(view.getSnapshot()); return false; }
     },
     flushSave: () => session?.flush() || Promise.resolve(), flushReadingAnchor: () => session?.flushReadingAnchor() || Promise.resolve(), renderLanguage,
